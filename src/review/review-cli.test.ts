@@ -201,10 +201,11 @@ test('every reviewer gets the audit checklist; a sensitive change also gets the 
   const plain = readFileSync(prompt, 'utf8');
   assert.match(plain, /^Audit the change for each of these, in this order:$/m);
   assert.match(plain, /^3\. Rules: the project rules in AGENTS\.md;/m);
-  assert.doesNotMatch(plain, /^5\. Security:/m);
+  assert.match(plain, /^5\. Hygiene \(test value, screenshots & CI\):/m);
+  assert.doesNotMatch(plain, /^6\. Security:/m);
   assert.ok(plain.indexOf('Audit the change') < plain.indexOf('VERDICT: APPROVE or CHANGES'));
   assert.equal(review(repo, { sensitive: true }).status, 0);
-  assert.match(readFileSync(prompt, 'utf8'), /^5\. Security:/m);
+  assert.match(readFileSync(prompt, 'utf8'), /^6\. Security:/m);
 });
 
 test('a change the brief marks sensitive says so in the report (e13s02)', () => {
@@ -690,4 +691,52 @@ test('a before screenshot gone since its manifest: exit 4, and no reviewer runs 
   assert.equal(out.status, 4, out.stdout + out.stderr);
   assert.match(out.stdout, /^why: the before screenshot home\.png does not match its hash in the manifest$/m);
   assert.equal(existsSync(marker), false);
+});
+
+test('unchanged before/after screenshots are omitted from WEFTWORK_IMAGES and counted in the brief', () => {
+  const dir = makeTempDir();
+  const repo = makeTestRepo();
+  mkdirSync(join(repo, 'web'));
+  writeFileSync(join(repo, 'web', 'a.html'), '<p>a</p>\n');
+  // Screenshot script writes static same.png always, and diff.png depending on web/a.html content.
+  const shotCmd = `printf '\\211PNG\\r\\n\\032\\nSAME' > "$WEFTWORK_SHOTS/same.png"; printf '\\211PNG\\r\\n\\032\\n' > "$WEFTWORK_SHOTS/diff.png"; cat web/a.html >> "$WEFTWORK_SHOTS/diff.png"`;
+  writeFileSync(
+    join(repo, 'weftwork.yaml'),
+    `---\nreview:\n${reviewers(`printf '%s' "\${WEFTWORK_IMAGES-unset}" > ${dir}/images; cat > ${dir}/brief; echo 'VERDICT: APPROVE'`)}ui:\n  screenshot: ${JSON.stringify(shotCmd)}\n  paths: ['web/**']\n`,
+  );
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'base');
+  assert.equal(node(uiCli, repo, { phase: 'before' }).status, 0);
+  writeFileSync(join(repo, 'web', 'a.html'), '<p>b</p>\n');
+  assert.equal(node(engineCli, repo, { command: verify }).status, 0);
+  assert.equal(node(uiCli, repo, { phase: 'after' }).status, 0);
+  const out = review(repo);
+  assert.equal(out.status, 0, out.stdout + out.stderr);
+  const images = readFileSync(join(dir, 'images'), 'utf8');
+  assert.match(images, /ui\/before\/diff\.png,/);
+  assert.match(images, /ui\/after\/diff\.png$/);
+  assert.doesNotMatch(images, /same\.png/);
+  assert.match(readFileSync(join(dir, 'brief'), 'utf8'), /unchanged: 1 screenshot identical between before and after \(omitted\)/);
+  assert.match(out.stdout, /unchanged: 1 screenshot identical between before and after \(omitted\)/);
+});
+
+test('when all before and after screenshots are identical, WEFTWORK_IMAGES is unset and brief notes no visual diff', () => {
+  const dir = makeTempDir();
+  const repo = makeTestRepo();
+  mkdirSync(join(repo, 'web'));
+  writeFileSync(join(repo, 'web', 'a.html'), '<p>a</p>\n');
+  writeFileSync(
+    join(repo, 'weftwork.yaml'),
+    `---\nreview:\n${reviewers(`printf '%s' "\${WEFTWORK_IMAGES-unset}" > ${dir}/images; cat > ${dir}/brief; echo 'VERDICT: APPROVE'`)}ui:\n  screenshot: ${JSON.stringify(writePng('home.png'))}\n  paths: ['web/**']\n`,
+  );
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'base');
+  assert.equal(node(uiCli, repo, { phase: 'before' }).status, 0);
+  writeFileSync(join(repo, 'web', 'a.html'), '<p>b</p>\n');
+  assert.equal(node(engineCli, repo, { command: verify }).status, 0);
+  assert.equal(node(uiCli, repo, { phase: 'after' }).status, 0);
+  const out = review(repo);
+  assert.equal(out.status, 0, out.stdout + out.stderr);
+  assert.equal(readFileSync(join(dir, 'images'), 'utf8'), 'unset');
+  assert.match(readFileSync(join(dir, 'brief'), 'utf8'), /unchanged: all 1 screenshot identical between before and after/);
 });

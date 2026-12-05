@@ -204,7 +204,12 @@ look at):
    `CLAUDE.md`, `CONVENTIONS.md`, `REVIEW.md`, regular files only), a
    change that breaks one, and a doc the change makes out of date.
 4. Scope: code, tests, options or guards the intent does not need.
-5. Security, only for a sensitive change (`sensitive` or a
+5. Hygiene (test value, screenshots & CI): redundant, low-value, mock-wiring or
+   brittle-string tests; unnecessary screenshot, viewport or theme permutations;
+   slow or release builds added to fast local preflight instead of CI; and
+   workflows missing `concurrency: cancel-in-progress`, missing artifact
+   `retention-days`, or running `pr-title` checks on `synchronize`.
+6. Security, only for a sensitive change (`sensitive` or a
    `sensitive_paths` match): outside input reaching a shell, a path or a
    parser; traversal and symlinks; secrets; a check that fails open; a race
    between a check and its use.

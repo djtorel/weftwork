@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanupTempDirs, isolatedEnv, makeTestRepo, writePng } from '../test-support/test-helpers.ts';
+import { cleanupTempDirs, isolatedEnv, makeTempDir, makeTestRepo, writePng } from '../test-support/test-helpers.ts';
 import { weftworkDir } from '../engine/ledger.ts';
 
 after(cleanupTempDirs);
@@ -106,4 +106,18 @@ test('ui.max_shots raises or lowers the limit', () => {
   const lowered = ui(uiRepo(writePngs(3), '  max_shots: 2\n'), { phase: 'after' });
   assert.equal(lowered.status, 1, lowered.stderr);
   assert.match(lowered.stdout, /^why: the screenshot command wrote 3 PNG files; at most 2 \(ui\.max_shots\)$/m);
+});
+
+test('after passes newline-separated WEFTWORK_CHANGED_FILES and records capture seconds; >20 PNGs emits a bloat line', async () => {
+  const seen = join(makeTempDir(), 'changed-files');
+  const repo = uiRepo(`printf '%s' "$WEFTWORK_CHANGED_FILES" > ${JSON.stringify(seen)}; ${writePngs(21)}`);
+  writeFileSync(join(repo, 'web', 'a.html'), '<p>changed</p>\n');
+  writeFileSync(join(repo, 'web', 'b.css'), 'body{}\n');
+  writeFileSync(join(repo, 'tracked.txt'), 'not ui\n');
+  const out = ui(repo, { phase: 'after' });
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(readFileSync(seen, 'utf8'), 'web/a.html\nweb/b.css');
+  assert.match(out.stdout, /^bloat: 21 PNGs \(threshold: 20; scope captures with WEFTWORK_CHANGED_FILES\)$/m);
+  const manifest = JSON.parse(readFileSync(join((await weftworkDir(repo)) as string, 'ui', 'after', 'manifest.json'), 'utf8')) as { seconds?: number };
+  assert.equal(typeof manifest.seconds, 'number');
 });

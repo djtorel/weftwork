@@ -52,7 +52,8 @@ name `node src/<command>-cli.ts`.
 | `src/detect/` | The report of a project's stack, commands, CI and agent files (`detect.ts`, `detect-stacks.ts`, `detect-packages.ts`), and the check that each command resolves (`detect-check.ts`). | `DETECT.md` |
 | `src/convert/` | Converting a bigpowers, GSD (1 or 2), spec-kit or BMAD project (`convert.ts`), one module per planning system for its backlog section, and the old plan's order (`convert-order.ts`). | `CONVERT.md` |
 | `src/install/` | Finding and installing weftwork itself: the one lookup for the `weftwork` command (`launcher.ts`), handing a command to the project's own weftwork (`delegate.ts`), `weftwork install` (`install.ts`) and `weftwork upgrade` (`upgrade.ts`). | `INSTALL.md` |
-| `src/history/` | The opt-in local history: one record per task (`history.ts`, `history-store.ts`), its setting, its report of recurring failures, and accepted improvements. | `HISTORY.md` |
+| `src/history/` | The opt-in local history: one record per task (`history.ts`, `history-store.ts`), its setting, its report of recurring failures, hygiene/bloat classes and accepted improvements. | `HISTORY.md` |
+| `src/gc/` | Self-cleaning garbage collector (`gc.ts`) and its setting (`gc-setting.ts`): pruning merged/expired design records, stale UI shots, engine temp dirs, safe scratch dirs and clean merged linked worktrees. | `GC.md` |
 | `src/measure/` | The measurement harness: a fixture repository with planted defects and a held-out oracle (`measure-fixture.ts`), and the experiments (`measure.ts`). | `MEASURE.md` |
 | `src/parallel/` | The file-overlap check before parallel work (`overlap.ts`). | `PARALLEL.md` |
 | `src/shared/` | Helpers with no feature of their own: JSON input and output for the CLIs (`cli-io.ts`), safe file reads (`regular-file.ts`), error text (`errors.ts`), JSON checks (`json.ts`), Markdown escaping (`markdown-text.ts`), and the path of a command file (`sibling.ts`). | |

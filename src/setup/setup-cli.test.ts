@@ -47,6 +47,8 @@ test('AC-e12s02-10 answers: a dry-run plan with diffs, and nothing written', () 
   assert.equal(agents.action, 'create');
   assert.match(agents.diff, /^\+npm run test$/m);
   assert.equal(agents.text, undefined, 'the plan shows diffs, not the raw text twice');
+  assert.match(plan.templates.weftworkYaml, /^---\nhistory: local\ngc:/);
+  assert.match(plan.templates.ciWorkflow, /cancel-in-progress: true/);
   assert.equal(existsSync(join(dir, 'AGENTS.md')), false);
 });
 

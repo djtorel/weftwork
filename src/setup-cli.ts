@@ -66,9 +66,9 @@ async function main(): Promise<void> {
   if (parsed === null) return printAnswer({ ok: true, report, questions: setupQuestions(basename(dir), report, projectDescription(dir)) }, 0);
   const planned = planSetup(dir, report, parsed.answers, { engineDir, stopHook: input.stopHook === true });
   if (!planned.ok) return fail(planned.error, 1);
-  const { changes, notes } = planned.plan;
+  const { changes, notes, templates } = planned.plan;
   if (input.apply !== true) {
-    return printAnswer({ ok: true, plan: { changes: changes.map(({ path, action, diff }) => ({ path, action, diff })), notes } }, 0);
+    return printAnswer({ ok: true, plan: { changes: changes.map(({ path, action, diff }) => ({ path, action, diff })), notes, ...(templates === undefined ? {} : { templates }) } }, 0);
   }
   const applied = applySetup(dir, planned.plan, { overwrite: (input.overwrite as string[] | undefined) ?? [] });
   if (!applied.ok) return fail(applied.error, 1);

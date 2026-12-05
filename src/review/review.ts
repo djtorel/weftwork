@@ -56,9 +56,9 @@ export function parseReply(reply: string): { ok: true; mustFix: string[]; should
   return score >= 0 && score <= 10 ? { ok: true, ...findings, score } : { ok: true, ...findings };
 }
 
-/** The audit every round asks for (e13s03, R19): the four things large
- * teams' reviewers check, named by the engine so a thin brief cannot drop
- * one, and a security audit in the same pass for a sensitive change.
+/** The audit every round asks for (e13s03, R19): the checks reviewers run,
+ * named by the engine so a thin brief cannot drop one, including test-value,
+ * screenshot and CI hygiene, and a security audit for a sensitive change.
  * `ruleFiles` are the project's rule files that exist. */
 export function auditPrompt(input: { sensitive: boolean; ruleFiles: string[] }): string {
   const rules =
@@ -71,10 +71,11 @@ export function auditPrompt(input: { sensitive: boolean; ruleFiles: string[] }):
     '2. Proof: for each behaviour change, a test that would fail without it; a test that passes on the old code too proves nothing. Check that the claims in the brief (checks run, results) match the repository.',
     rules,
     '4. Scope: code, tests, options or guards the intent does not need, and changes outside the intent.',
+    '5. Hygiene (test value, screenshots & CI): flag redundant, low-value, mock-wiring or brittle-string tests; unnecessary screenshot, viewport or theme permutations; slow or release builds added to fast local preflight instead of CI; and workflows missing concurrency cancel-in-progress, missing artifact retention-days, or running pr-title checks on synchronize.',
   ];
   if (input.sensitive) {
     lines.push(
-      '5. Security: input from outside (files, env, network, model output) reaching a shell, a path or a parser; path traversal and symlinks; secrets in code, logs or errors; a check that fails open; a race between a check and its use.',
+      '6. Security: input from outside (files, env, network, model output) reaching a shell, a path or a parser; path traversal and symlinks; secrets in code, logs or errors; a check that fails open; a race between a check and its use.',
     );
   }
   lines.push('You may run read-only commands (git, grep, a focused test) to confirm a finding; do not change files. A finding you could not confirm is SHOULD-FIX.');

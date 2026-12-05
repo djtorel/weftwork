@@ -17,7 +17,7 @@ import { isMissing, messageOf, type Failure } from '../shared/errors.ts';
 import { resolved } from '../install/launcher.ts';
 import { readRegularFile, writeAtomic } from '../shared/regular-file.ts';
 import { lineDiff } from './setup-diff.ts';
-import { agentsLetter, backlog, conventions, ignoreLines, missingLines, preflight, type Answers, type CheckedReport } from './setup-text.ts';
+import { agentsLetter, backlog, conventions, hygieneNotes, ignoreLines, missingLines, preflight, starterCiWorkflow, starterWeftworkYaml, type Answers, type CheckedReport } from './setup-text.ts';
 
 export type ChangeAction = 'create' | 'append' | 'link' | 'unchanged' | 'conflict' | 'rewrite';
 
@@ -27,7 +27,8 @@ export type ChangeAction = 'create' | 'append' | 'link' | 'unchanged' | 'conflic
  * `link` the target when it was a symlink, so a file changed since then is
  * kept, not written. */
 export type Change = { path: string; action: ChangeAction; text?: string; diff?: string; mode?: number; before?: string | null; link?: string };
-export type Plan = { changes: Change[]; notes: string[] };
+export type StarterTemplates = { weftworkYaml: string; ciWorkflow: string };
+export type Plan = { changes: Change[]; notes: string[]; templates?: StarterTemplates };
 /** `envHook`: register the SessionStart entry even with no Stop hook, for a
  * project whose weftwork is not on PATH (`weftwork init --local`). */
 /** `env` is where the user setting file is found, for the Stop hook's
@@ -179,10 +180,15 @@ export function planSetup(dir: string, report: CheckedReport, answers: Answers, 
   if (old.length > 0) {
     notes.push(`Skills set up under their old names are still here and setup leaves them: ${old.join(', ')}. The new ones are all-ready, all-in, second-opinion, pr-it and retro; weftwork update deletes an old folder you did not change.`);
   }
+  notes.push(...hygieneNotes(report));
+  const templates: StarterTemplates = {
+    weftworkYaml: starterWeftworkYaml(report),
+    ciWorkflow: starterCiWorkflow(report),
+  };
   const common = isGitRoot(dir) ? gitCommonDir(dir) : null;
   if (common === null) {
     notes.push(`${dir} is not a git repository root: no backlog and no Stop hook. Run git init and set up again.`);
-    return { ok: true, plan: { changes, notes } };
+    return { ok: true, plan: { changes, notes, templates } };
   }
   changes.push(fileChange(dir, join(common, 'weftwork', 'BACKLOG.md'), backlog(answers)));
   const check = preflight(report);
@@ -193,7 +199,7 @@ export function planSetup(dir: string, report: CheckedReport, answers: Answers, 
     if ('ok' in hook) return hook;
     changes.push(hook);
   }
-  return { ok: true, plan: { changes, notes } };
+  return { ok: true, plan: { changes, notes, templates } };
 }
 
 /** .claude/settings.json with the Stop hook declaring `check` and the guard

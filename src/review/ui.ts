@@ -19,8 +19,14 @@ import type { UiSetting } from './ui-setting.ts';
 
 export type Phase = 'before' | 'after';
 export type Shot = { name: string; bytes: number; sha256: string };
-/** What one phase kept: when, on which branch and tree, and the files. */
-export type Shots = { phase: Phase; at: string; branch: string | null; base: string; fingerprint: string; files: Shot[] };
+/** What one phase kept: when, on which branch and tree, capture seconds, and the files. */
+export type Shots = { phase: Phase; at: string; branch: string | null; base: string; fingerprint: string; seconds?: number; files: Shot[] };
+
+export type DiffedShots = { before: Shots | null; after: Shots; unchanged: string[] };
+
+export const uiSoftMaxShots = 20;
+export const uiSoftMaxBytes = 25 * 1024 * 1024;
+export const uiSoftMaxSeconds = 120;
 
 const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const maxShotBytes = 20 * 1024 * 1024;
@@ -131,11 +137,11 @@ export async function takeShots(request: { cwd: string; weftwork: string; ui: Ui
     const design = await readDesign(cwd, ui.design);
     if (!design.ok) return { kind: 'error', error: design.error };
   }
-  if (phase === 'before') {
-    const changed = await changedPaths(cwd, request.base);
-    if (!changed.ok) return { kind: 'error', error: changed.error };
-    const touched = uiFiles(changed.paths, ui.paths);
-    if (touched.length > 0) return { kind: 'refused', why: `the tree already changes ui.paths: ${touched.slice(0, 5).join(', ')}` };
+  const changed = await changedPaths(cwd, request.base);
+  if (!changed.ok) return { kind: 'error', error: changed.error };
+  const touched = uiFiles(changed.paths, ui.paths).sort();
+  if (phase === 'before' && touched.length > 0) {
+    return { kind: 'refused', why: `the tree already changes ui.paths: ${touched.slice(0, 5).join(', ')}` };
   }
   const tree = await fingerprintTree(cwd);
   if (!tree.ok) return { kind: 'error', error: `no git working tree: ${tree.error}` };
@@ -146,7 +152,13 @@ export async function takeShots(request: { cwd: string; weftwork: string; ui: Ui
   } catch (error) {
     return { kind: 'error', error: `the screenshot folder cannot be made: ${messageOf(error)}` };
   }
-  const outcome = await runCommand(ui.screenshot, cwd, ui.timeoutSeconds * 1000, undefined, { ...process.env, WEFTWORK_SHOTS: dir });
+  const started = Date.now();
+  const outcome = await runCommand(ui.screenshot, cwd, ui.timeoutSeconds * 1000, undefined, {
+    ...process.env,
+    WEFTWORK_SHOTS: dir,
+    WEFTWORK_CHANGED_FILES: touched.join('\n'),
+  });
+  const seconds = Math.max(0, Math.round((Date.now() - started) / 100) / 10);
   if (outcome.reason !== 'passed') {
     const how = outcome.reason === 'exit-nonzero' ? `exit ${outcome.exitCode}` : outcome.reason === 'timeout' ? `timed out after ${ui.timeoutSeconds} s` : outcome.reason;
     return { kind: 'failed', why: `the screenshot command failed: ${how}` };
@@ -156,7 +168,7 @@ export async function takeShots(request: { cwd: string; weftwork: string; ui: Ui
   try {
     const pngs = await readPngs(dir, ui.maxShots);
     if (!pngs.ok) return { kind: 'failed', why: pngs.error };
-    const shots: Shots = { phase, at: new Date().toISOString(), branch: request.branch, base: request.base, fingerprint: tree.fingerprint, files: pngs.files };
+    const shots: Shots = { phase, at: new Date().toISOString(), branch: request.branch, base: request.base, fingerprint: tree.fingerprint, seconds, files: pngs.files };
     await writeFile(join(dir, 'manifest.json'), `${JSON.stringify(shots)}\n`);
     return { kind: 'taken', shots };
   } catch (error) {
@@ -245,12 +257,63 @@ export async function readDesign(cwd: string, design: string): Promise<{ ok: tru
 export type Design = { path: string; text: string };
 const maxDesignBytes = 64 * 1024;
 
-/** The screenshots as one value for WEFTWORK_IMAGES: absolute paths, before
- * then after, joined by commas (`codex exec --image` takes this form). A
- * path with a comma of its own is an error (review round 1). */
+/** Soft bloat warnings for one screenshot phase (docs/UI.md): count, total
+ * size, or capture duration past soft thresholds. Never blocks on its own. */
+export function uiBloatSignals(shots: Pick<Shots, 'files' | 'seconds'>): string[] {
+  const signals: string[] = [];
+  if (shots.files.length > uiSoftMaxShots) {
+    signals.push(`${shots.files.length} PNGs (threshold: ${uiSoftMaxShots}; scope captures with WEFTWORK_CHANGED_FILES)`);
+  }
+  const totalBytes = shots.files.reduce((sum, file) => sum + file.bytes, 0);
+  if (totalBytes > uiSoftMaxBytes) {
+    signals.push(`${(totalBytes / (1024 * 1024)).toFixed(1)} MB total (threshold: ${Math.round(uiSoftMaxBytes / (1024 * 1024))} MB)`);
+  }
+  if (typeof shots.seconds === 'number' && shots.seconds > uiSoftMaxSeconds) {
+    signals.push(`${shots.seconds} s capture time (threshold: ${uiSoftMaxSeconds} s)`);
+  }
+  return signals;
+}
+
+/** Compare before and after manifests by file name, size and SHA-256 so
+ * reviewers get only screenshots that changed, plus the unchanged count. */
+export function diffShots(before: Shots | null, after: Shots): DiffedShots {
+  if (before === null) return { before: null, after, unchanged: [] };
+  const beforeByName = new Map(before.files.map((file) => [file.name, file]));
+  const unchanged = after.files
+    .filter((file) => {
+      const prev = beforeByName.get(file.name);
+      return prev !== undefined && prev.sha256 === file.sha256 && prev.bytes === file.bytes;
+    })
+    .map((file) => file.name);
+  if (unchanged.length === 0) return { before, after, unchanged: [] };
+  const unchangedSet = new Set(unchanged);
+  return {
+    before: { ...before, files: before.files.filter((file) => !unchangedSet.has(file.name)) },
+    after: { ...after, files: after.files.filter((file) => !unchangedSet.has(file.name)) },
+    unchanged,
+  };
+}
+
+/** One line describing omitted identical screenshots, or null when none were omitted. */
+export function unchangedLine(diff: DiffedShots): string | null {
+  const count = diff.unchanged.length;
+  if (count === 0) return null;
+  const noun = count === 1 ? 'screenshot' : 'screenshots';
+  const changedCount = (diff.before?.files.length ?? 0) + diff.after.files.length;
+  if (changedCount === 0) {
+    return `unchanged: all ${count} ${noun} identical between before and after (omitted from WEFTWORK_IMAGES; no visual diff detected)`;
+  }
+  return `unchanged: ${count} ${noun} identical between before and after (omitted)`;
+}
+
+/** The changed screenshots as one value for WEFTWORK_IMAGES: absolute paths,
+ * before then after, joined by commas (`codex exec --image` takes this form).
+ * Identical before/after pairs are omitted; empty string when all matched.
+ * A path with a comma of its own is an error (review round 1). */
 export function imagesValue(weftwork: string, ready: { before: Shots | null; after: Shots }): { ok: true; value: string } | Failure {
+  const diff = diffShots(ready.before, ready.after);
   const paths = (shots: Shots | null) => (shots === null ? [] : shots.files.map((file) => join(shotsDir(weftwork, shots.phase), file.name)));
-  const all = [...paths(ready.before), ...paths(ready.after)];
+  const all = [...paths(diff.before), ...paths(diff.after)];
   const comma = all.find((path) => path.includes(','));
   if (comma !== undefined) return { ok: false, error: `the screenshot path ${terminalSafe(comma)} has a comma, so WEFTWORK_IMAGES cannot hold it` };
   return { ok: true, value: all.join(',') };
@@ -271,17 +334,20 @@ const designAudit = [
   'A design judgement call is SHOULD-FIX; it is listed in the pull request and does not block.',
 ];
 
-/** The part of the brief that hands the reviewers the screenshots, the design
- * checklist and the design reference. */
+/** The part of the brief that hands the reviewers the changed screenshots,
+ * the unchanged count, the design checklist and the design reference. */
 export function uiPrompt(weftwork: string, ready: { touched: string[]; before: Shots | null; after: Shots }, design: Design | null = null): string {
+  const diff = diffShots(ready.before, ready.after);
+  const note = unchangedLine(diff);
   const reference =
     design === null
       ? ['Design reference: there is no design reference (ui.design is not set); judge consistency against the existing screens.']
       : [`Design reference (${design.path}), between the two marker lines:`, '----- design reference -----', design.text.replace(/\n*$/, ''), '----- end of design reference -----'];
   return [
     `This change touches the UI (${ready.touched.slice(0, 5).join(', ')}). Open each screenshot and compare before with after.`,
-    ...(ready.before === null ? ['before: none were taken'] : shotLines(weftwork, ready.before)),
-    ...shotLines(weftwork, ready.after),
+    ...(diff.before === null ? ['before: none were taken'] : shotLines(weftwork, diff.before)),
+    ...shotLines(weftwork, diff.after),
+    ...(note === null ? [] : [note]),
     'A UI defect you see is a finding under the same rule: MUST-FIX when the intended case looks wrong or broken.',
     ...designAudit,
     'You may add one line UI-SCORE: <0 to 10> for the UI. It is reported, never a gate.',

@@ -33,9 +33,12 @@ Problem, Change, Proof, Review, Decisions.
 Add no model or harness line and no AI attribution: a squash merge can carry
 the description into the commit, and `CONVENTIONS.md` bans that.
 
-Record the task in the local history. It does nothing unless the owner has
-turned history on (`docs/HISTORY.md`); the engine counts the record from its
-own ledger, and the model id is yours:
+Record the task in the local history and run safe automatic GC (`docs/GC.md`).
+Recording does nothing unless the owner has turned history on
+(`docs/HISTORY.md`), while automatic GC prunes merged/expired design folders,
+stale UI screenshots, stale `weftwork-*` temp folders and configured scratch
+dirs; the engine counts the record from its own ledger, and the model id is
+yours:
 
 ```bash
 echo '{"record":true,"model":"<your model id>"}' | node src/history-cli.ts
@@ -48,7 +51,8 @@ details. Open a real PR, not a draft, unless `all-ready` says to stop early:
 gh pr create --base main --head "$(git branch --show-current)" --title "<title>" --body-file <file>
 ```
 
-Write the body file in a temporary folder outside the repository (the
-session's scratchpad when the host gives one, else `mktemp -d`), and leave it
-there: do not `rm -rf` a path held in a variable, which Claude Code's safety
-check blocks.
+Write the body file in the session's scratchpad when the host gives one, or an
+engine-managed temp folder (`mktemp -d "${TMPDIR:-/tmp}/weftwork-XXXXXX"`): do
+not `rm -rf` a path held in a variable, which Claude Code's safety check
+blocks; `node src/gc-cli.ts` sweeps stale `weftwork-*` folders automatically
+using Node's `fs.rm`.

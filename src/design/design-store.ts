@@ -140,12 +140,8 @@ export function writeRoundFile(folder: string, name: string, data: string | Buff
   }
 }
 
-/** Save the loop's record and its page, and rewrite the clone's index. */
-export function saveLoop(root: string, dir: string, record: LoopRecord, pass: number): Failure | null {
-  const json = writeAtomic(join(dir, 'loop.json'), `${JSON.stringify(record, null, 2)}\n`, undefined);
-  if (json !== null) return json;
-  const page = writeAtomic(join(dir, 'loop.md'), loopMarkdown(record, pass), undefined);
-  if (page !== null) return page;
+/** Rewrite `<root>/README.md` from the loops still present under `root`. */
+export function rebuildDesignIndex(root: string): Failure | null {
   const loops: { path: string; record: LoopRecord }[] = [];
   for (const branch of safeList(root)) {
     for (const loop of safeList(join(root, branch))) {
@@ -154,6 +150,15 @@ export function saveLoop(root: string, dir: string, record: LoopRecord, pass: nu
     }
   }
   return writeAtomic(join(root, 'README.md'), indexMarkdown(loops), undefined);
+}
+
+/** Save the loop's record and its page, and rewrite the clone's index. */
+export function saveLoop(root: string, dir: string, record: LoopRecord, pass: number): Failure | null {
+  const json = writeAtomic(join(dir, 'loop.json'), `${JSON.stringify(record, null, 2)}\n`, undefined);
+  if (json !== null) return json;
+  const page = writeAtomic(join(dir, 'loop.md'), loopMarkdown(record, pass), undefined);
+  if (page !== null) return page;
+  return rebuildDesignIndex(root);
 }
 
 function safeList(dir: string): string[] {

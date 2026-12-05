@@ -9,6 +9,7 @@ import type { DesignSetting } from './design-setting.ts';
 import { saveLoop, writeRoundFile, type InputImage } from './design-store.ts';
 import { markPng } from './png-mark.ts';
 import { runsOf, shortPanel, timeLine } from '../review/review.ts';
+import { uiSoftMaxBytes, uiSoftMaxShots } from '../review/ui.ts';
 
 const exitCodes: Record<RoundOutcome, number> = { pass: 0, changes: 1, 'no-verdict': 3 };
 
@@ -83,13 +84,18 @@ export function finishRound(input: FinishInput): { ok: true; lines: string[]; ex
   if (wrote !== null) return wrote;
   const saved = saveLoop(input.root, input.dir, { ...input.record, rounds }, setting.pass);
   if (saved !== null) return saved;
-  return { ok: true, ...report({ summary, setting, results, marks, marked, folder, loop: input.record.loop, why: input.void, note: input.note }) };
+  return { ok: true, ...report({ summary, setting, results, marks, marked, folder, loop: input.record.loop, why: input.void, note: input.note, images: input.images }) };
 }
 
-function report(input: { summary: RoundSummary; setting: DesignSetting; results: DesignResult[]; marks: NumberedMark[]; marked: Record<string, string | null>; folder: string; loop: string; why: string | null; note: string | null }) {
+function report(input: { summary: RoundSummary; setting: DesignSetting; results: DesignResult[]; marks: NumberedMark[]; marked: Record<string, string | null>; folder: string; loop: string; why: string | null; note: string | null; images: InputImage[] }) {
   const { summary, setting } = input;
   const lines = [`weftwork design: ${summary.outcome}`, `round: ${summary.round} of ${setting.maxRounds}`, `loop: ${input.loop}`];
   if (input.why !== null) lines.push(`why: ${input.why}`);
+  const bloat: string[] = [];
+  if (input.images.length > uiSoftMaxShots) bloat.push(`${input.images.length} images (threshold: ${uiSoftMaxShots}; scope to changed screens)`);
+  const totalBytes = input.images.reduce((sum, image) => sum + image.bytes.length, 0);
+  if (totalBytes > uiSoftMaxBytes) bloat.push(`${(totalBytes / (1024 * 1024)).toFixed(1)} MB total (threshold: ${Math.round(uiSoftMaxBytes / (1024 * 1024))} MB)`);
+  if (bloat.length > 0) lines.push(`bloat: ${bloat.join('; ')}`);
   lines.push(`grades (lowest of each): ${gradeText(summary.grades)}; mean ${summary.mean}; pass mark ${setting.pass}`);
   const below = criteria.flatMap((c) => {
     const grade = summary.grades[c.key];

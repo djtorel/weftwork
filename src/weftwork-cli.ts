@@ -37,6 +37,7 @@ const about: Record<string, string> = {
   state: "Get or set a field of the engine's state file",
   decision: 'Log a decision made without the owner, or list them',
   history: 'Record this task in the local history, or report recurring failures',
+  gc: 'Clean stale design records, UI screenshots, temp files, scratch dirs and merged worktrees',
   overlap: 'Check that planned parallel tasks change no file in common',
   'claude-install': 'Register the Claude Code Stop hook and guard in this project',
   'claude-live': 'Check that Claude Code runs the Stop hook and the guard in this project',

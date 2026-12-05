@@ -37,10 +37,20 @@ R20 found what works and what does not. Follow it:
 ## Steps
 
 1. Read the report: `echo '{}' | node src/history-cli.ts`. With no
-   recurring class, say so and stop.
+   recurring class (and no hygiene bloat), say so and stop.
 2. Pick the class in the most tasks. Read what the ledger and the pull
    requests of its branches show about why it happened. If the cause
-   differs across branches, say so and stop: there is no one fix.
+   differs across branches, say so and stop: there is no one fix. For
+   hygiene/bloat classes and the `Hygiene:` summary:
+   - `gate:slow` or high p90 gate duration: move slow/release/matrix builds
+     from local Preflight into CI, or prune redundant/low-value tests.
+   - `gate:repeat`: cut duplicate runs from the verify command or script.
+   - `ui:bloated`: scope `ui.screenshot` with `WEFTWORK_CHANGED_FILES` and
+     remove redundant viewport/theme permutations.
+   - `design:churn`: move recurring visual rules from `LESSONS.md` into
+     `ui.design` and scope captures to changed screens.
+   - Unpruned `design/` MB or merged worktrees: run `node src/gc-cli.ts`
+     (or `node src/gc-cli.ts --worktrees` to inspect merged worktrees).
 3. Make the change on a new `improve/<short-name>` branch through
    `all-ready`. For a check, its test must fail on the base, so the base
    check (`docs/BASE-CHECK.md`) shows the change catches the failure, and

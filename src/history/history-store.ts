@@ -11,9 +11,10 @@ import type { Failure } from '../shared/errors.ts';
 import { isMissing, messageOf } from '../shared/errors.ts';
 import { commonDir } from '../guard/guard-worktree.ts';
 import { improvementsFile, parseImprovements, type ImprovementsResult } from './history-improve.ts';
-import { parseHistory, summarize, toDesignRound, type TaskRecord } from './history.ts';
+import { parseHistory, summarize, toDesignRound, type TaskRecord, type UiSummary } from './history.ts';
 import { branchRounds, designRoot } from '../design/design-store.ts';
-import { ledgerPath, ledgerReadCap, openRegular, readLedgerTail, tailText, writeLine } from '../engine/ledger.ts';
+import { ledgerPath, ledgerReadCap, openRegular, readLedgerTail, tailText, weftworkDir, writeLine } from '../engine/ledger.ts';
+import { readShots, type Phase } from '../review/ui.ts';
 import { readRegularFile } from '../shared/regular-file.ts';
 import { currentBranch, gitOutput, repositoryRoot } from '../engine/tree.ts';
 
@@ -62,6 +63,25 @@ async function headCommit(cwd: string): Promise<string | null> {
 
 export type RecordResult = { ok: true; record: TaskRecord; path: string } | Failure;
 
+/** Peak UI screenshot capture metrics for `branch` from `<git dir>/weftwork/ui/`. */
+async function branchUiSummary(cwd: string, branch: string): Promise<UiSummary | undefined> {
+  const ww = await weftworkDir(cwd);
+  if (ww === null) return undefined;
+  let found = false;
+  let shots = 0;
+  let bytes = 0;
+  let seconds = 0;
+  for (const phase of ['before', 'after'] as Phase[]) {
+    const manifest = await readShots(ww, phase);
+    if (manifest === null || manifest.branch !== branch) continue;
+    found = true;
+    shots = Math.max(shots, manifest.files.length);
+    bytes = Math.max(bytes, manifest.files.reduce((sum, file) => sum + file.bytes, 0));
+    seconds = Math.max(seconds, manifest.seconds ?? 0);
+  }
+  return found ? { shots, bytes, seconds } : undefined;
+}
+
 /** Count the current branch's task from this worktree's ledger and the
  * branch's design loops, and append its record. `model` is the agent's claim (docs/HISTORY.md). */
 export async function recordTask(cwd: string, model: string | null, now: Date): Promise<RecordResult> {
@@ -75,6 +95,7 @@ export async function recordTask(cwd: string, model: string | null, now: Date): 
   if (!read.ok) return { ok: false, error: `the ledger cannot be read: ${read.error}` };
   const root = await designRoot(cwd);
   const design = root === null ? [] : branchRounds(root, branch.branch).flatMap((round) => toDesignRound(round) ?? []);
+  const ui = await branchUiSummary(cwd, branch.branch);
   const record = summarize({
     at: now.toISOString(),
     branch: branch.branch,
@@ -86,6 +107,7 @@ export async function recordTask(cwd: string, model: string | null, now: Date): 
     reviews: read.reviews,
     guards: read.guards,
     design,
+    ...(ui === undefined ? {} : { ui }),
   });
   const written = await writeLine(path, record);
   return written.ok ? { ok: true, record, path } : { ok: false, error: `the history cannot be written: ${written.error}` };

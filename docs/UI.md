@@ -56,10 +56,19 @@ with exit 2 before the command runs, so a bad path fails here and not at
 review time.
 
 The engine empties `<git dir>/weftwork/ui/<phase>/`, runs `screenshot` in
-the working tree with `WEFTWORK_SHOTS` set to that folder, and checks what
-it wrote: at least one and at most `ui.max_shots` `.png` files, each with the PNG
-signature and at most 20 MiB. It keeps a manifest with each file's size and
-SHA-256, the branch, the base commit, and the fingerprint of the tree they show.
+the working tree with `WEFTWORK_SHOTS` set to that folder and
+`WEFTWORK_CHANGED_FILES` set to the newline-separated list of changed files
+matching `ui.paths` (empty on `before`), and checks what it wrote: at least one
+and at most `ui.max_shots` `.png` files, each with the PNG signature and at
+most 20 MiB. It keeps a manifest with each file's size and SHA-256, capture
+duration in seconds, the branch, the base commit, and the fingerprint of the
+tree they show.
+
+Scope your screenshot script to `$WEFTWORK_CHANGED_FILES` so each PR captures
+only the screens its diff can affect, rather than every route, viewport and
+theme permutation. When a capture exceeds soft bloat thresholds (**>20 PNGs**,
+**>25 MB total**, or **>120 s** capture time), `weftwork ui` prints a `bloat:`
+line and `weftwork history` flags the task as `ui:bloated` (`docs/HISTORY.md`).
 
 | Exit | First line | Meaning |
 | --- | --- | --- |
@@ -130,15 +139,21 @@ existing screens.
 ### The images
 
 For a UI change, each reviewer runs with `WEFTWORK_IMAGES` set to the
-absolute paths of the screenshots, before then after, joined by commas, and
-`WEFTWORK_IMAGES_DIR` set to the folder that holds them. These are copies
-in a new private folder in the system's temporary folder, outside the git
-dir, removed after the round: Claude Code 2.1.329 does not read a file
-under `.git` in `dontAsk` mode, even in an added folder with an allow rule
-(checked by hand on 2026-11-21: the same screenshot was read from a folder
-outside `.git` and refused inside it). The brief names the copies; the
-report and the PR name the screenshots in `<git dir>/weftwork/ui/`. A reviewer that can attach images uses
-`WEFTWORK_IMAGES`, so the model gets the images and not only their paths.
+absolute paths of the **changed** screenshots, before then after, joined by
+commas, and `WEFTWORK_IMAGES_DIR` set to the folder that holds them. When both
+`before` and `after` screenshots exist, the engine compares each pair by file
+name, size and SHA-256 and omits byte-identical pairs from `WEFTWORK_IMAGES`,
+noting the unchanged count in the brief and report so reviewers are not drowned
+in unchanged PNGs. When every screenshot is identical between before and after,
+`WEFTWORK_IMAGES` is left unset and the brief states that no visual diff was
+detected. These are copies in a new private folder in the system's temporary
+folder, outside the git dir, removed after the round: Claude Code 2.1.329 does
+not read a file under `.git` in `dontAsk` mode, even in an added folder with an
+allow rule (checked by hand on 2026-11-21: the same screenshot was read from a
+folder outside `.git` and refused inside it). The brief names the copies; the
+report and the PR name the screenshots in `<git dir>/weftwork/ui/`. A reviewer
+that can attach images uses `WEFTWORK_IMAGES`, so the model gets the images and
+not only their paths.
 The built-in Codex reviewer does this:
 
 ```bash

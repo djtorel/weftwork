@@ -158,7 +158,11 @@ name, and a loop name with `~` is hashed too.
 
 To find the folder in the main checkout:
 `echo "$(git rev-parse --path-format=absolute --git-common-dir)/weftwork/design"`.
-Open `README.md` there in any Markdown viewer.
+Open `README.md` there in any Markdown viewer. `weftwork gc` (and automatic GC
+during `weftwork history`) prunes merged, deleted, expired or over-cap branch
+folders while always preserving `LESSONS.md` and rebuilding `README.md`
+(`docs/GC.md`). Keep each round scoped to the screens your change touches:
+passing more than 20 images or 25 MB in one round emits a `bloat:` warning.
 
 ## Lessons: from a round into the project
 

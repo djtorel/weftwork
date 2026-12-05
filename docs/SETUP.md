@@ -75,9 +75,10 @@ when the plan or a write is refused (a folder on the way is a symlink, an
    `README.md` (not a heading, badge, HTML, list or code), cut to 300
    characters (`src/setup/setup-about.ts`).
 
-2. **`answers`**: `{"ok":true,"plan":{"changes":[...],"notes":[...]}}`, a
+2. **`answers`**: `{"ok":true,"plan":{"changes":[...],"notes":[...],"templates":{"weftworkYaml":"...","ciWorkflow":"..."}}}`, a
    dry run. Each change has a `path`, an `action` and a `diff` (lines marked
-   ` `, `-` and `+`).
+   ` `, `-` and `+`). `templates` gives starter YAML 1.2 snippets for
+   `weftwork.yaml` and CI tailored to the detected stack.
 3. **`answers` and `"apply":true`**: `{"ok":true,"written":[...],"kept":[...],"notes":[...]}`.
 
 ## What it writes
@@ -98,8 +99,29 @@ monorepo each package's commands are checked in the package's folder, and a
 `## Packages` section lists, one line per package, those that resolve; a
 package with none is left out. It lists at most 20 packages, in path order,
 then one line that says how many more are not listed. The Preflight
-joins the lint, typecheck and test commands that passed. With none, the
-letter says so and there is no Stop hook.
+joins the fast lint, typecheck and test commands that passed, keeping heavy
+`--release` builds and full browser E2E/visual matrices (Playwright, Cypress)
+out of the fast local Preflight so they run in CI instead; any excluded heavy
+command is noted in the plan. With none, the letter says so and there is no
+Stop hook.
+
+### Lean defaults for new projects
+
+- **Fast local Preflight vs CI**: keep local Preflight under ~2 minutes (fast
+  lint, typecheck, focused unit tests). Put `--release` builds, cross-browser
+  visual matrices and heavy E2E suites in CI.
+- **Scoped UI screenshots**: read `$WEFTWORK_CHANGED_FILES` in `ui.screenshot`
+  so captures cover only screens touched by the diff (`docs/UI.md`).
+- **Self-cleaning temp and scratch dirs**: configure `gc.scratch_dirs` in
+  `weftwork.yaml` (for example `target/tmp` for Rust temp builds, `.svelte-kit`,
+  or `node_modules/.cache`), keep `weftwork.yaml` `gc` retention limits on, and
+  run `weftwork gc --worktrees` periodically so merged Rust/Node worktrees do
+  not hoard build caches (`docs/GC.md`).
+- **Minimal high-value CI**: set `concurrency: { group: ..., cancel-in-progress: true }`,
+  set short `retention-days` (e.g. `7`) on uploaded failure artifacts, and run
+  `pr-title` checks on `[opened, edited, reopened]` rather than `synchronize`.
+  (`starterWeftworkYaml` and `starterCiWorkflow` in `src/setup/setup-text.ts`
+  generate valid YAML 1.2 starter templates for these defaults.)
 
 The skills call the `weftwork` command (installed with `npm install -g
 weftwork`, into the clone with `npx weftwork install`, as a dev dependency,
