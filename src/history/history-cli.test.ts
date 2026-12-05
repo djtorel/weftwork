@@ -18,7 +18,12 @@ const cli = join(import.meta.dirname, '..', 'history-cli.ts');
 const engine = join(import.meta.dirname, '..', 'cli.ts');
 const design = join(import.meta.dirname, '..', 'design-cli.ts');
 
-function node(script: string, cwd: string, input: object, env = isolatedEnv()) {
+function historyEnv(): NodeJS.ProcessEnv {
+  const tmp = makeTempDir();
+  return { ...isolatedEnv(), TMPDIR: tmp, TMP: tmp, TEMP: tmp };
+}
+
+function node(script: string, cwd: string, input: object, env = historyEnv()) {
   const out = spawnSync(process.execPath, [script], { cwd, input: JSON.stringify(input), env, encoding: 'utf8', timeout: 30000 });
   return { status: out.status, stdout: out.stdout, stderr: out.stderr };
 }
@@ -82,7 +87,7 @@ test('a record holds the time of the gate runs, of a run on a tree that had alre
 });
 
 test('the user setting file turns history on too, and the repository file wins', () => {
-  const env = isolatedEnv();
+  const env = historyEnv();
   const config = join(env.XDG_CONFIG_HOME as string, 'weftwork');
   spawnSync('mkdir', ['-p', config]);
   writeFileSync(join(config, 'config.yaml'), '---\nhistory: local\n');
@@ -107,4 +112,49 @@ test('bad input and a bad setting exit 2 with the reason', () => {
   assert.match(node(cli, good, { record: true }).stderr, /no branch/);
   writeFileSync(join(good, 'weftwork-improvements.yaml'), '---\nimprovements: 3\n');
   assert.match(node(cli, good, {}).stderr, /weftwork-improvements\.yaml: improvements must be a list/);
+});
+
+test('recording a task runs safe auto-GC on merged design dirs and filed UI shots while recording ui:bloated', async () => {
+  const repo = makeTestRepo({
+    'weftwork.yaml': '---\nhistory: local\nui:\n  screenshot: "for i in $(seq 1 21); do printf \'\\\\211PNG\\\\r\\\\n\\\\032\\\\n\' > \\"$WEFTWORK_SHOTS/s$i.png\\"; done"\n  paths: ["web/**"]\n',
+    'web/a.html': '<p>a</p>\n',
+  });
+  // Seed a stale deleted-branch design record and a lesson to preserve.
+  const { addLesson, designRoot, loopDir, saveLoop } = await import('../design/design-store.ts');
+  const { mkdirSync } = await import('node:fs');
+  const root = (await designRoot(repo)) as string;
+  assert.ok(addLesson(root, 'Preserve me.', 'feat/old app round 1', new Date()).ok);
+  const oldDesign = loopDir(root, 'feat/old', 'app');
+  mkdirSync(join(oldDesign, 'round-01'), { recursive: true });
+  writeFileSync(join(oldDesign, 'round-01', 'a.png'), Buffer.alloc(64, 1));
+  assert.equal(
+    saveLoop(
+      root,
+      oldDesign,
+      { branch: 'feat/old', loop: 'app', rounds: [{ round: 1, at: '2026-11-01T00:00:00.000Z', outcome: 'pass', grades: { purpose: 5 }, mean: 5, marks: 0, mustFix: 0, compare: [], stop: null, images: ['a.png'], markTexts: [] }] },
+      4,
+    ),
+    null,
+  );
+
+  git(repo, 'checkout', '-q', '-b', 'feat/ui-bloat');
+  writeFileSync(join(repo, 'web', 'a.html'), '<p>b</p>\n');
+  const uiCli = join(import.meta.dirname, '..', 'ui-cli.ts');
+  assert.equal(node(uiCli, repo, { phase: 'after' }).status, 0);
+  const afterDir = join(repo, '.git', 'weftwork', 'ui', 'after');
+  assert.equal(existsSync(afterDir), true);
+
+  const recorded = node(cli, repo, { record: true });
+  assert.equal(recorded.status, 0, recorded.stderr);
+  assert.match(recorded.stdout, /recorded feat\/ui-bloat:.*ui:bloated/);
+  assert.match(recorded.stdout, /^weftwork gc: cleaned /m);
+  assert.equal(existsSync(oldDesign), false, 'auto-GC pruned deleted branch design folder');
+  assert.equal(existsSync(afterDir), false, 'auto-GC cleaned filed UI screenshots');
+  assert.match(readFileSync(join(root, 'LESSONS.md'), 'utf8'), /Preserve me/);
+
+  const rep = node(cli, repo, {});
+  assert.equal(rep.status, 0, rep.stderr);
+  assert.match(rep.stdout, /^Hygiene:$/m);
+  assert.match(rep.stdout, /^- design\/:/m);
+  assert.match(rep.stdout, /^- merged worktrees:/m);
 });

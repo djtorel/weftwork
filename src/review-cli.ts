@@ -22,7 +22,7 @@ import { auditPrompt, diffReport, exhaustedReport, laterRoundPrompt, newOnUnchan
 import { withRest } from './review/reviewer-rest.ts';
 import { isInteger } from './shared/json.ts';
 import { currentBranch, fingerprintTree } from './engine/tree.ts';
-import { baseCommit, imagesValue, readDesign, shotLines, uiForReview, uiPrompt, type Design, type UiForReview } from './review/ui.ts';
+import { baseCommit, diffShots, imagesValue, readDesign, shotLines, uiForReview, uiPrompt, unchangedLine, type Design, type UiForReview } from './review/ui.ts';
 import { loadUi, type UiSetting } from './review/ui-setting.ts';
 import { copyImages, removeImages } from './review/reviewer-images.ts';
 
@@ -97,15 +97,17 @@ async function main(): Promise<void> {
   if (ready !== null) {
     const images = imagesValue(weftwork, ready);
     if (!images.ok) return fail(images.error);
-    const copied = await copyImages(weftwork, images.value.split(','));
-    if (!copied.ok) return fail(copied.error);
-    copies = copied.dir;
-    env['WEFTWORK_IMAGES'] = copied.paths.join(',');
-    env['WEFTWORK_IMAGES_DIR'] = join(copies, 'ui');
+    if (images.value !== '') {
+      const copied = await copyImages(weftwork, images.value.split(','));
+      if (!copied.ok) return fail(copied.error);
+      copies = copied.dir;
+      env['WEFTWORK_IMAGES'] = copied.paths.join(',');
+      env['WEFTWORK_IMAGES_DIR'] = join(copies, 'ui');
+    }
   }
   const parts = [brief.replace(/\n*$/, ''), auditPrompt({ sensitive: sensitive || scope.sensitiveBy !== null, ruleFiles: await ruleFiles(scope.root) })];
   if (diff !== null && scope.base !== null) parts.push(`The change from the base ${scope.base} to the working tree under review, untracked files included, is the git diff in ${diff.path}. Read it there if you cannot run git.`);
-  if (ready !== null && copies !== null) parts.push(uiPrompt(copies, ready, design));
+  if (ready !== null) parts.push(uiPrompt(copies ?? weftwork, ready, design));
   if (later !== null) parts.push(laterRoundPrompt(round, later.changed, later.open));
   const prompt = parts.join('\n\n');
   const panel = roundPanel(setting.review, { asked: asked as number | 'all' | undefined, sensitive: sensitive || scope.sensitiveBy !== null });
@@ -122,7 +124,16 @@ async function main(): Promise<void> {
   const stored = await appendReview(path, { review: verdict, branch: branch.branch, round, maxRounds, ...storedFindings(results), tree: scope.tree, ...sizes, answered: results.flatMap((result) => (result.ok ? [result.name] : [])), seconds: rested.seconds, reviewers: runsOf(results) }, new Date());
   if (!stored.ok) return fail(`the round could not be written to the ledger: ${stored.error}`);
   const why = changed ? 'the tree changed during the review; a reviewer must be read-only' : undefined;
-  const screenshots = ready === null ? [] : [...(ready.before === null ? ['before: none were taken'] : shotLines(weftwork, ready.before)), ...shotLines(weftwork, ready.after)];
+  const screenshots = (() => {
+    if (ready === null) return [];
+    const diffed = diffShots(ready.before, ready.after);
+    const note = unchangedLine(diffed);
+    return [
+      ...(diffed.before === null ? ['before: none were taken'] : shotLines(weftwork, diffed.before)),
+      ...shotLines(weftwork, diffed.after),
+      ...(note === null ? [] : [note]),
+    ];
+  })();
   const notes = [];
   notes.push(`panel: ${panel.size} of ${setting.review.reviewers.length} ${setting.review.reviewers.length === 1 ? 'reviewer' : 'reviewers'} (${panel.why})`);
   const again = shortPanel(replies, panel.size);

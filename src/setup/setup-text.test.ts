@@ -5,7 +5,9 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkedReport } from './init.ts';
-import { agentsLetter, type Answers, type CheckedReport } from './setup-text.ts';
+import { agentsLetter, hygieneNotes, isHeavyPreflightCommand, preflight, starterCiWorkflow, starterWeftworkYaml, type Answers, type CheckedReport } from './setup-text.ts';
+import { resolveGc } from '../gc/gc-setting.ts';
+import { yamlData } from '../engine/budget.ts';
 import { cleanupTempDirs, makeTestRepo } from '../test-support/test-helpers.ts';
 
 after(cleanupTempDirs);
@@ -76,4 +78,69 @@ test('a package path with a backtick stays one code span, and one with a line br
   assert.match(letter, /- ``packages\/a`b``: test `go test \.\/\.\.\.`\n/);
   assert.doesNotMatch(letter, /packages\/c/);
   assert.doesNotMatch(letter, /more package/);
+});
+
+test('preflight separates fast local checks from heavy release builds and visual E2E matrices', () => {
+  const passed = { status: 'passed' as const, exitCode: 0 };
+  const report: CheckedReport = {
+    path: '/x',
+    languages: ['rust', 'typescript'],
+    packageManagers: ['cargo', 'npm'],
+    frameworks: ['SvelteKit'],
+    commands: [
+      { kind: 'typecheck', command: 'cargo check', source: 'Cargo.toml', check: passed },
+      { kind: 'test', command: 'cargo test --release', source: 'Makefile', check: passed },
+      { kind: 'test', command: 'npm run test', source: 'package.json', body: 'npx playwright test', check: passed },
+      { kind: 'lint', command: 'npm run lint', source: 'package.json', body: 'eslint .', check: passed },
+    ],
+    ci: [],
+    agentFiles: [],
+    planning: [],
+    packages: [],
+    notes: [],
+  };
+  assert.equal(isHeavyPreflightCommand(report.commands[0]!), false);
+  assert.equal(isHeavyPreflightCommand(report.commands[1]!), true);
+  assert.equal(isHeavyPreflightCommand(report.commands[2]!), true);
+  assert.equal(preflight(report), 'npm run lint && cargo check');
+  const notes = hygieneNotes(report);
+  assert.ok(notes.some((note) => /fast local Preflight/.test(note) && /cargo test --release/.test(note)));
+  assert.ok(notes.some((note) => /Rust|target\//.test(note) && /gc\.scratch_dirs|weftwork gc/.test(note)));
+  assert.ok(notes.some((note) => /WEFTWORK_CHANGED_FILES/.test(note)));
+});
+
+test('starterWeftworkYaml and starterCiWorkflow emit valid YAML 1.2 with self-cleaning and anti-bloat defaults', () => {
+  const passed = { status: 'passed' as const, exitCode: 0 };
+  const report: CheckedReport = {
+    path: '/x',
+    languages: ['rust', 'typescript'],
+    packageManagers: ['cargo', 'npm'],
+    frameworks: ['SvelteKit'],
+    commands: [
+      { kind: 'typecheck', command: 'cargo check', source: 'Cargo.toml', check: passed },
+      { kind: 'test', command: 'cargo test', source: 'Cargo.toml', check: passed },
+    ],
+    ci: [],
+    agentFiles: [],
+    planning: [],
+    packages: [],
+    notes: [],
+  };
+  const cfg = starterWeftworkYaml(report);
+  assert.match(cfg, /^---\n/);
+  const parsedCfg = resolveGc({ user: null, repo: { path: 'weftwork.yaml', text: cfg } });
+  assert.ok(parsedCfg.ok, parsedCfg.ok ? '' : parsedCfg.error);
+  assert.equal(parsedCfg.gc.designKeepDays, 14);
+  assert.equal(parsedCfg.gc.designMaxMb, 200);
+  assert.ok(parsedCfg.gc.scratchDirs.includes('target/tmp'));
+  assert.ok(parsedCfg.gc.scratchDirs.includes('.svelte-kit'));
+  assert.match(cfg, /WEFTWORK_CHANGED_FILES/);
+
+  const ci = starterCiWorkflow(report);
+  assert.match(ci, /^---\n/);
+  const parsedCi = yamlData({ path: 'ci.yml', text: ci });
+  assert.ok(parsedCi.ok, parsedCi.ok ? '' : parsedCi.error);
+  assert.match(ci, /cancel-in-progress: true/);
+  assert.match(ci, /retention-days: 7/);
+  assert.doesNotMatch(ci, /synchronize/);
 });

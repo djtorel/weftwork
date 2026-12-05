@@ -88,13 +88,118 @@ function packageLines(report: CheckedReport): string[] {
   return [...lines.slice(0, maxLetterPackages), `- ${more} more ${more === 1 ? 'package is' : 'packages are'} not listed, to keep this file short.`];
 }
 
-/** The Preflight: every test, lint and typecheck command that passed. */
+const heavyCommandPattern = /(?:^|\s)--release(?:\s|$)|\b(?:playwright|cypress)\b/i;
+const uiFrameworks = new Set(['Next.js', 'Nuxt', 'Remix', 'SvelteKit', 'Astro', 'React', 'Vue', 'Svelte', 'Angular', 'Electron', 'Vite']);
+
+/** True when a test, lint or typecheck command invokes a release build or
+ * browser E2E/visual matrix that belongs in CI instead of fast local Preflight. */
+export function isHeavyPreflightCommand(command: CheckedCommand): boolean {
+  return heavyCommandPattern.test(command.command) || (command.body !== undefined && heavyCommandPattern.test(command.body));
+}
+
+/** The fast local Preflight: passing lint, typecheck and test commands,
+ * leaving slow release builds and browser visual/E2E matrices for CI. */
 export function preflight(report: CheckedReport): string | null {
   const order = ['lint', 'typecheck', 'test'];
   const passed = report.commands
-    .filter((command) => command.check.status === 'passed' && order.includes(command.kind))
+    .filter((command) => command.check.status === 'passed' && order.includes(command.kind) && !isHeavyPreflightCommand(command))
     .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
   return passed.length === 0 ? null : passed.map((command) => command.command).join(' && ');
+}
+
+/** Stack-aware hygiene notes for setup plans: heavy checks kept out of fast
+ * local Preflight, Rust scratch/target cleanup, and diff-scoped UI captures. */
+export function hygieneNotes(report: CheckedReport): string[] {
+  const notes: string[] = [];
+  const order = ['lint', 'typecheck', 'test'];
+  const heavy = report.commands.filter((command) => command.check.status === 'passed' && order.includes(command.kind) && isHeavyPreflightCommand(command));
+  if (heavy.length > 0) {
+    notes.push(
+      `Kept heavy commands out of the fast local Preflight (run them in CI instead): ${heavy.map((command) => command.command).join(', ')}.`,
+    );
+  }
+  if (report.languages.includes('rust')) {
+    notes.push(
+      'Rust project: configure gc.scratch_dirs (e.g. target/tmp) and run `weftwork gc --worktrees` periodically so Rust target/ directories do not accumulate across merged worktrees.',
+    );
+  }
+  if (report.frameworks.some((framework) => uiFrameworks.has(framework))) {
+    notes.push(
+      'UI project: scope ui.screenshot with $WEFTWORK_CHANGED_FILES so only affected screens are captured locally, and keep full viewport/theme visual matrices in CI.',
+    );
+  }
+  return notes;
+}
+
+/** Starter weftwork.yaml snippet with self-cleaning GC defaults and, for UI
+ * stacks, a WEFTWORK_CHANGED_FILES-scoped screenshot example. Valid YAML 1.2. */
+export function starterWeftworkYaml(report: CheckedReport): string {
+  const scratch: string[] = [];
+  if (report.languages.includes('rust')) scratch.push('target/tmp');
+  if (report.frameworks.includes('SvelteKit')) scratch.push('.svelte-kit');
+  if (report.languages.includes('javascript') || report.languages.includes('typescript')) scratch.push('node_modules/.cache');
+  const lines = [
+    '---',
+    'history: local',
+    'gc:',
+    '  design_keep_days: 14',
+    '  design_max_mb: 200',
+    '  ui_keep_days: 7',
+    '  temp_keep_hours: 24',
+  ];
+  if (scratch.length > 0) {
+    lines.push('  scratch_dirs:');
+    for (const dir of scratch) lines.push(`    - ${dir}`);
+  }
+  if (report.frameworks.some((framework) => uiFrameworks.has(framework))) {
+    lines.push(
+      '# ui:',
+      '#   # Read $WEFTWORK_CHANGED_FILES (one path per line) to capture only',
+      '#   # screens affected by the diff.',
+      '#   screenshot: bash tools/screenshots.sh',
+      '#   paths:',
+      '#     - "src/**"',
+    );
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+/** Minimal high-value GitHub Actions CI workflow template: fast checks,
+ * cancel-in-progress concurrency, bounded artifact retention, and no
+ * pr-title runs on synchronize. Valid YAML 1.2. */
+export function starterCiWorkflow(report: CheckedReport): string {
+  const check = preflight(report) ?? 'echo "Add your fast lint/typecheck/test command"';
+  return [
+    '---',
+    'name: ci',
+    '',
+    '"on":',
+    '  pull_request:',
+    '  push:',
+    '    branches: [main]',
+    '',
+    'concurrency:',
+    '  group: ${{ github.workflow }}-${{ github.ref }}',
+    '  cancel-in-progress: true',
+    '',
+    'permissions:',
+    '  contents: read',
+    '',
+    'jobs:',
+    '  checks:',
+    '    runs-on: ubuntu-latest',
+    '    steps:',
+    '      - uses: actions/checkout@v7',
+    `      - run: ${check}`,
+    '      # Upload failure logs/screenshots only on failure with short retention:',
+    '      # - uses: actions/upload-artifact@v4',
+    '      #   if: failure()',
+    '      #   with:',
+    '      #     name: failure-artifacts',
+    '      #     path: artifacts/',
+    '      #     retention-days: 7',
+    '',
+  ].join('\n');
 }
 
 const bullets = (lines: string[]): string => lines.map((line) => `- ${line}`).join('\n');

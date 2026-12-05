@@ -18,7 +18,7 @@ test('the prompt is the brief, then the reply format the engine reads', () => {
   assert.match(prompt, /^MUST-FIX: the intended case is wrong, or this change causes a bug callers will hit, in any file\.$/m);
 });
 
-test('every round audits the same four things, named by the engine, not the brief (e13s03, R19)', () => {
+test('every round audits the same five things, named by the engine, not the brief (e13s03, R19)', () => {
   const text = auditPrompt({ sensitive: false, ruleFiles: ['AGENTS.md', 'CONVENTIONS.md'] });
   for (const line of [
     /^Audit the change for each of these, in this order:$/m,
@@ -27,6 +27,13 @@ test('every round audits the same four things, named by the engine, not the brie
     /claims in the brief \(checks run, results\) match the repository/m,
     /^3\. Rules: the project rules in AGENTS\.md, CONVENTIONS\.md; a change that breaks one, and a doc or rule the change makes out of date\.$/m,
     /^4\. Scope: code, tests, options or guards the intent does not need/m,
+    /^5\. Hygiene \(test value, screenshots & CI\): /m,
+    /mock-wiring|brittle-string/m,
+    /viewport.*theme|screenshot/m,
+    /release builds.*local preflight/m,
+    /concurrency.*cancel-in-progress/m,
+    /retention-days/m,
+    /pr-title.*synchronize/m,
     /^You may run read-only commands \(git, grep, a focused test\) to confirm a finding/m,
   ]) assert.match(text, line);
   assert.doesNotMatch(text, /Security:/);
@@ -35,7 +42,7 @@ test('every round audits the same four things, named by the engine, not the brie
 
 test('a sensitive change adds a security audit to the same pass (e13s03, R19)', () => {
   const text = auditPrompt({ sensitive: true, ruleFiles: [] });
-  assert.match(text, /^5\. Security: input from outside \(files, env, network, model output\) reaching a shell, a path or a parser/m);
+  assert.match(text, /^6\. Security: input from outside \(files, env, network, model output\) reaching a shell, a path or a parser/m);
   assert.match(text, /secrets in code, logs or errors/m);
   assert.match(text, /a check that fails open/m);
 });

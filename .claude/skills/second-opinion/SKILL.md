@@ -57,11 +57,11 @@ when the done gate passed on this tree.
 
 ## 2. Run the reviewers
 
-Write the brief to a temporary folder outside the repository, never inside
-it, and send it with the same command string the engine ran:
+Write the brief to an engine-managed temporary folder outside the repository,
+never inside it, and send it with the same command string the engine ran:
 
 ```bash
-tmp="$(mktemp -d)"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/weftwork-XXXXXX")"
 # write the brief to "$tmp/brief.md" (template below)
 node -e 'const [command, file] = process.argv.slice(1);
   console.log(JSON.stringify({ command, brief: require("fs").readFileSync(file, "utf8") }))' \
@@ -69,8 +69,8 @@ node -e 'const [command, file] = process.argv.slice(1);
 ```
 
 The engine adds an audit checklist after the brief (correctness and
-callers, the proof, the project's rules and stale docs, scope, and security
-for a sensitive change), then the reply format (`VERDICT:`, `MUST-FIX`,
+callers, the proof, the project's rules and stale docs, scope, test-value /
+screenshot / CI hygiene, and security for a sensitive change), then the reply format (`VERDICT:`, `MUST-FIX`,
 `SHOULD-FIX`, `FOLLOW-UP`). The brief gives what only you know: the intent,
 what is out of scope, and the checks you ran with their results. Exit 0 pass, 1 block, 3 no verdict, 4 the done gate has not
 passed, or a UI change has no after screenshots of this tree, or one no
@@ -146,6 +146,7 @@ Paste the last round's report into the PR as it is, and add:
 `Reviewed with second-opinion: <N> rounds. Verdict: <pass|stuck>`. List every
 unresolved finding, every declined one with its reason, and every follow-up.
 Paste `echo '{"report":true}' | node src/review-outcome-cli.ts` under it.
-Leave the temporary folder for the system to clean; do not `rm -rf` it (a
-removal of a path held in a variable is blocked by Claude Code's safety
-check and would stall an unattended run).
+Do not `rm -rf` `$tmp` (a removal of a path held in a variable is blocked by
+Claude Code's safety check and would stall an unattended run); because it uses
+the `weftwork-` prefix, `node src/gc-cli.ts` and automatic GC during `pr-it`
+sweep it safely (`docs/GC.md`).

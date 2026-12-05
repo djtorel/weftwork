@@ -58,16 +58,20 @@ export const shippedSkillTexts: Readonly<Record<string, readonly string[]>> = {
   'all-in/SKILL.md': [
     'c2db72138ef0f4c9b484e56783752abd5295d01230ac02e42143c4ad389173ee',
     '6f1d587cc9202ae8687a047464f85723e8446e4f28f5c5740c9f3aede907ebc8',
+    '9d0d5e48b13b3699f8e1c5d7fcad42ee415acc8a4d639a7393a69aecb72ce956',
   ],
   'second-opinion/SKILL.md': [
     'f6318ad028b3e7fe4319bff9bd01ad272a9cd2ff5fecdef0633d51fa74de95c7',
     '83f0fa22b038f07d490e331afb53597a799c9853f235a6352eaad1f9c9b0d513',
     '52ba6310d7f1b0268bd7f667164bb8fdd718c3005c60a037ba5e9336529a2269',
+    '4e2fef4d100efaea4b4a434eca81109de49f2f74ae311471c34ce4fe21a15293',
   ],
   'pr-it/SKILL.md': [
     'c000cda6a77ec0df063c2923f7dfb76039e233fd1674cd62e6b24c18a586b9c3',
+    '3e47bb6f239a92cf32b6d4a788941f51ce836387db315f18595d5f366eedcc7c',
   ],
   'retro/SKILL.md': [
     'bda6aafadbd67f20f8561823c4128e21c46cac570bd90d1839492cb77b23de8b',
+    '5fa60b1358ee35884137c52d186427c80f8039fc551088d45fa974db7397e402',
   ],
 };

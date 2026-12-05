@@ -188,3 +188,76 @@ test('the report names each recurring class with its tasks and says it is a sign
   assert.equal(historyReport({ records: [], skipped: 0, minTasks: 3, improvements: [] }), 'weftwork history: no tasks recorded (docs/HISTORY.md)\n');
   assert.match(historyReport({ records: records.slice(0, 1), skipped: 0, minTasks: 3, improvements: [] }), /^No class in 3 or more tasks\.$/m);
 });
+
+test('hygiene and bloat classes surface gate:slow, gate:repeat, ui:bloated, and design:churn', () => {
+  const timed = (at: string, done: boolean, seconds: number, fingerprint: string): LedgerEntry => ({ ...run(at, done), fingerprint, seconds });
+  const made = summarize({
+    ...base,
+    since: '2026-11-15T10:00:00.000Z',
+    entries: [
+      timed('2026-11-15T10:01:00.000Z', true, 145, 'f1'),
+      timed('2026-11-15T10:02:00.000Z', true, 20, 'f1'),
+      timed('2026-11-15T10:03:00.000Z', true, 20, 'f1'),
+    ],
+    states: [],
+    reviews: [],
+    guards: [],
+    design: [
+      { at: '2026-11-15T10:10:00.000Z', outcome: 'changes', seconds: 30 },
+      { at: '2026-11-15T10:15:00.000Z', outcome: 'changes', seconds: 30 },
+      { at: '2026-11-15T10:20:00.000Z', outcome: 'changes', seconds: 30 },
+      { at: '2026-11-15T10:25:00.000Z', outcome: 'pass', seconds: 30 },
+    ],
+    ui: { shots: 24, bytes: 1024, seconds: 10 },
+  });
+  assert.equal(made.maxGateSeconds, 145);
+  assert.equal(made.uiShots, 24);
+  const classes = classesOf(made);
+  assert.ok(classes.includes('gate:slow'), classes.join(', '));
+  assert.ok(classes.includes('gate:repeat'), classes.join(', '));
+  assert.ok(classes.includes('ui:bloated'), classes.join(', '));
+  assert.ok(classes.includes('design:churn'), classes.join(', '));
+  assert.deepEqual(parseHistory(`${JSON.stringify(made)}\n`), { records: [made], skipped: 0 });
+  // Fast, lean task emits none of the bloat classes.
+  const lean = summarize({
+    ...base,
+    since: '2026-11-15T10:00:00.000Z',
+    entries: [timed('2026-11-15T10:01:00.000Z', true, 12, 'f1')],
+    states: [],
+    reviews: [],
+    guards: [],
+    design: [{ at: '2026-11-15T10:10:00.000Z', outcome: 'pass', seconds: 20 }],
+    ui: { shots: 4, bytes: 200_000, seconds: 8 },
+  });
+  assert.deepEqual(classesOf(lean), []);
+});
+
+test('the report includes a compact hygiene summary with design MB, merged worktrees, and median/p90 gate duration', () => {
+  const v2 = (branch: string, maxGateSeconds: number): TaskRecord =>
+    record(branch, '2026-11-20T00:00:00.000Z', {
+      history: 2,
+      reviewerFailedRounds: 0,
+      taskSeconds: 600,
+      gateSeconds: maxGateSeconds,
+      maxGateSeconds,
+      repeatRuns: 0,
+      repeatSeconds: 0,
+      reviewSeconds: 60,
+      designRounds: 0,
+      designSeconds: 0,
+      designNoVerdictRounds: 0,
+      reviewers: {},
+    });
+  const records = [v2('a', 10), v2('b', 20), v2('c', 30), v2('d', 40), v2('e', 50), v2('f', 60), v2('g', 70), v2('h', 80), v2('i', 90), v2('j', 300)];
+  const text = historyReport({
+    records,
+    skipped: 0,
+    minTasks: 3,
+    improvements: [],
+    hygiene: { designBytes: 42.5 * 1024 * 1024, prunableDesignDirs: 3, mergedWorktrees: 4 },
+  });
+  assert.match(text, /^Hygiene:$/m);
+  assert.match(text, /^- design\/: 42\.5 MB \(3 prunable; run weftwork gc\)$/m);
+  assert.match(text, /^- merged worktrees: 4 \(run weftwork gc --worktrees\)$/m);
+  assert.match(text, /^- gate duration \(per run\): median 55 s, p90 90 s$/m);
+});

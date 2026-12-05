@@ -10,7 +10,7 @@
 import { readJsonObject, terminalSafe } from './shared/cli-io.ts';
 import { weftworkDir } from './engine/ledger.ts';
 import { currentBranch } from './engine/tree.ts';
-import { baseCommit, shotLines, takeShots } from './review/ui.ts';
+import { baseCommit, shotLines, takeShots, uiBloatSignals } from './review/ui.ts';
 import { loadUi } from './review/ui-setting.ts';
 
 function fail(error: string): void {
@@ -40,7 +40,10 @@ async function main(): Promise<void> {
   const result = await takeShots({ cwd, weftwork, ui: setting.ui, phase, base: commit.sha, branch: branch.branch });
   if (result.kind === 'error') return fail(result.error);
   if (result.kind === 'taken') {
-    process.stdout.write(`weftwork ui: taken\n${shotLines(weftwork, result.shots).join('\n')}\n`);
+    const bloat = uiBloatSignals(result.shots);
+    const lines = ['weftwork ui: taken', ...shotLines(weftwork, result.shots)];
+    if (bloat.length > 0) lines.push(`bloat: ${bloat.join('; ')}`);
+    process.stdout.write(`${lines.join('\n')}\n`);
     return;
   }
   process.stdout.write(`weftwork ui: ${result.kind}\nwhy: ${terminalSafe(result.why)}\n`);

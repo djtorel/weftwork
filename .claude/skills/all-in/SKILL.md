@@ -41,7 +41,9 @@ After `all-ready`'s step 9:
    push, and wait for CI again.
 2. **Merge.** Squash-merge exactly the commit you proved:
    `gh pr merge <number> --squash --match-head-commit "$(git rev-parse HEAD)"`.
-   Then check that it merged: `gh pr view <number> --json state,mergeCommit`.
+   Then check that it merged: `gh pr view <number> --json state,mergeCommit`,
+   and run `node src/gc-cli.ts` to sweep stale design records, UI screenshots,
+   temp folders and configured scratch dirs (`docs/GC.md`).
 3. **Report** in your final message: the PR link, the merge commit, your
    proof, the review outcome, each decision you made alone, and what remains
    unverified.

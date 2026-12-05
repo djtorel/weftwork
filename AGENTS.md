@@ -87,6 +87,7 @@ then merges.
 | File overlap | `echo '{"tasks":[{"name":"a","files":["src/a.ts"]},{"name":"b","branch":"main"}]}' \| node src/overlap-cli.ts` |
 | Measure (R10 E1) | `echo '{"out":"/tmp/weftwork-measure.jsonl"}' \| node src/measure-cli.ts` |
 | History report | `echo '{}' \| node src/history-cli.ts` |
+| Clean stale artifacts | `node src/gc-cli.ts` (`--dry-run`, `--worktrees`, `--apply`) |
 | Test | `npm test` |
 | Typecheck | `npm run typecheck` (no emit; Node runs `.ts` directly) |
 | Lint | `yamllint .` |
@@ -136,8 +137,8 @@ new code goes. In short:
   `docs/BASE-CHECK.md`), `setup/` (setup, init and update;
   `docs/SETUP.md`), `detect/` (`docs/DETECT.md`), `convert/`
   (`docs/CONVERT.md`), `install/` (finding and installing weftwork itself;
-  `docs/INSTALL.md`), `history/` (`docs/HISTORY.md`), `measure/`
-  (`docs/MEASURE.md`) and `parallel/` (`docs/PARALLEL.md`).
+  `docs/INSTALL.md`), `history/` (`docs/HISTORY.md`), `gc/` (`docs/GC.md`),
+  `measure/` (`docs/MEASURE.md`) and `parallel/` (`docs/PARALLEL.md`).
 - `shared/` holds helpers with no feature, and imports from no other folder.
   `test-support/` holds the test helpers and fixtures; `repo-checks/` holds
   the tests of the repository itself, including the layout test that keeps

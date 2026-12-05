@@ -9,6 +9,7 @@
 import { basename } from 'node:path';
 import type { GuardLine, LedgerEntry, StateEntry } from '../engine/ledger.ts';
 import { toReviewerRuns, type ReviewEntry, type ReviewerRun } from '../review/review-ledger.ts';
+import { uiSoftMaxBytes, uiSoftMaxSeconds, uiSoftMaxShots } from '../review/ui.ts';
 import { isInteger, isRecord } from '../shared/json.ts';
 
 /** One task, as the engine counted it when the task was filed. `model` is the
@@ -42,6 +43,8 @@ export type TaskRecord = {
   /** From the branch's start to this record; null with no reflog. */
   taskSeconds?: number | null;
   gateSeconds?: number;
+  /** Longest single gate run in whole seconds (omitted when 0 or untimed). */
+  maxGateSeconds?: number;
   /** Gate runs on a tree that had already passed the same command. */
   repeatRuns?: number;
   repeatSeconds?: number;
@@ -49,11 +52,18 @@ export type TaskRecord = {
   designRounds?: number;
   designSeconds?: number;
   designNoVerdictRounds?: number;
+  /** Peak per-phase UI capture metrics for this branch, when UI shots ran. */
+  uiShots?: number;
+  uiBytes?: number;
+  uiSeconds?: number;
   reviewers?: Record<string, ReviewerStats>;
 };
 
 /** One design round, as the loop record keeps it (design-record.ts). */
 export type DesignRound = { at: string; outcome: string; seconds?: number; reviewers?: ReviewerRun[] };
+
+/** Peak per-phase UI capture metrics for one task. */
+export type UiSummary = { shots: number; bytes: number; seconds: number };
 
 export type SummaryInput = {
   at: string;
@@ -68,6 +78,8 @@ export type SummaryInput = {
   guards: GuardLine[];
   /** The rounds of the branch's design loops; none when left out. */
   design?: DesignRound[];
+  /** Peak UI screenshot metrics of the branch; omitted when no UI shots ran. */
+  ui?: UiSummary;
 };
 
 const stopStates = new Set(['blocked', 'stalled', 'exhausted', 'killed']);
@@ -167,7 +179,12 @@ export function summarize(input: SummaryInput): TaskRecord {
   const last = rounds.at(-1);
   const design = recent(input.design ?? []);
   const again = repeats(entries);
+  const maxGate = Math.round(Math.max(0, ...entries.map((entry) => entry.seconds ?? 0)));
   const started = since === null ? Number.NaN : Date.parse(since);
+  const ui =
+    input.ui === undefined
+      ? {}
+      : { uiShots: Math.max(0, Math.round(input.ui.shots)), uiBytes: Math.max(0, Math.round(input.ui.bytes)), uiSeconds: Math.max(0, Math.round(input.ui.seconds)) };
   return {
     history: 2,
     at: input.at,
@@ -185,24 +202,43 @@ export function summarize(input: SummaryInput): TaskRecord {
     reviewerFailedRounds: rounds.filter(reviewerFailed).length,
     taskSeconds: Number.isNaN(started) ? null : Math.max(0, Math.round((Date.parse(input.at) - started) / 1000)),
     gateSeconds: sum(entries.map((entry) => entry.seconds)),
+    ...(maxGate > 0 ? { maxGateSeconds: maxGate } : {}),
     repeatRuns: again.length,
     repeatSeconds: sum(again.map((entry) => entry.seconds)),
     reviewSeconds: sum(rounds.map((round) => round.seconds)),
     designRounds: design.length,
     designSeconds: sum(design.map((round) => round.seconds)),
     designNoVerdictRounds: design.filter((round) => round.outcome === 'no-verdict').length,
+    ...ui,
     reviewers: reviewerStats([...rounds, ...design].flatMap((round) => round.reviewers ?? [])),
   };
 }
 
 /** A gate that failed three times in a row on one command. */
 const streakClass = 3;
+/** Thresholds for hygiene and bloat failure classes (docs/HISTORY.md). */
+export const slowGateSeconds = 120;
+export const repeatGateRuns = 2;
+export const repeatGateSeconds = 60;
+export const designChurnRounds = 4;
+export const designChurnNoVerdict = 2;
+
+/** Representative single-run gate duration in seconds for a task record. */
+export function gateDurationOf(record: TaskRecord): number {
+  if (typeof record.maxGateSeconds === 'number') return record.maxGateSeconds;
+  if (record.runs > 0 && typeof record.gateSeconds === 'number') return Math.round(record.gateSeconds / record.runs);
+  return 0;
+}
 
 /** The failure classes of one task, in a fixed order (docs/HISTORY.md). */
 export function classesOf(record: TaskRecord): string[] {
   const classes: string[] = [];
   if (record.failures > 0) classes.push('gate:failed');
   if (record.longestFailStreak >= streakClass) classes.push('gate:streak');
+  if (record.history === 2 && gateDurationOf(record) >= slowGateSeconds) classes.push('gate:slow');
+  if (record.history === 2 && ((record.repeatRuns ?? 0) >= repeatGateRuns || (record.repeatSeconds ?? 0) >= repeatGateSeconds)) {
+    classes.push('gate:repeat');
+  }
   for (const stop of Object.keys(record.stops)) classes.push(`stop:${stop}`);
   for (const target of Object.keys(record.guards)) classes.push(`guard:${target}`);
   if (record.rounds >= 2) classes.push('review:second-round');
@@ -211,10 +247,20 @@ export function classesOf(record: TaskRecord): string[] {
   // no verdict, so its count can say only that a reviewer failed.
   if (record.history === 2 && record.noVerdictRounds > 0) classes.push('review:no-verdict');
   if ((record.history === 2 ? (record.reviewerFailedRounds ?? 0) : record.noVerdictRounds) > 0) classes.push('review:reviewer-failed');
+  if (
+    record.history === 2 &&
+    ((record.uiShots ?? 0) > uiSoftMaxShots || (record.uiBytes ?? 0) > uiSoftMaxBytes || (record.uiSeconds ?? 0) > uiSoftMaxSeconds)
+  ) {
+    classes.push('ui:bloated');
+  }
+  if (record.history === 2 && ((record.designRounds ?? 0) >= designChurnRounds || (record.designNoVerdictRounds ?? 0) >= designChurnNoVerdict)) {
+    classes.push('design:churn');
+  }
   return classes;
 }
 
 const isCount = (value: unknown): value is number => isInteger(value) && value >= 0;
+const isOptionalCount = (value: unknown): value is number | undefined => value === undefined || isCount(value);
 const isCounts = (value: unknown): value is Record<string, number> =>
   isRecord(value) && Object.entries(value).every(([key, count]) => safeName(key) === key && isCount(count));
 const isNullableText = (value: unknown): value is string | null => value === null || typeof value === 'string';
@@ -232,13 +278,43 @@ export function toRecord(data: unknown): TaskRecord | null {
   if (!isCounts(stops) || !isCounts(guards) || typeof reviewCeiling !== 'boolean') return null;
   const first = { at, branch, head, model, runs, failures, longestFailStreak, stops, guards, rounds, reviewCeiling, noVerdictRounds };
   if (data['history'] === 1) return { history: 1, ...first };
-  const { reviewerFailedRounds, taskSeconds, gateSeconds, repeatRuns, repeatSeconds, reviewSeconds, designRounds, designSeconds, designNoVerdictRounds, reviewers } = data;
+  const {
+    reviewerFailedRounds,
+    taskSeconds,
+    gateSeconds,
+    maxGateSeconds,
+    repeatRuns,
+    repeatSeconds,
+    reviewSeconds,
+    designRounds,
+    designSeconds,
+    designNoVerdictRounds,
+    uiShots,
+    uiBytes,
+    uiSeconds,
+    reviewers,
+  } = data;
   const counts = [reviewerFailedRounds, gateSeconds, repeatRuns, repeatSeconds, reviewSeconds, designRounds, designSeconds, designNoVerdictRounds];
   if (!counts.every(isCount) || !(taskSeconds === null || isCount(taskSeconds)) || !isReviewers(reviewers)) return null;
+  if (!isOptionalCount(maxGateSeconds) || !isOptionalCount(uiShots) || !isOptionalCount(uiBytes) || !isOptionalCount(uiSeconds)) return null;
   const [failed, gate, again, againSeconds, review, design, designTime, designNone] = counts as number[];
   return {
-    history: 2, ...first, reviewerFailedRounds: failed ?? 0, taskSeconds, gateSeconds: gate ?? 0, repeatRuns: again ?? 0, repeatSeconds: againSeconds ?? 0,
-    reviewSeconds: review ?? 0, designRounds: design ?? 0, designSeconds: designTime ?? 0, designNoVerdictRounds: designNone ?? 0, reviewers,
+    history: 2,
+    ...first,
+    reviewerFailedRounds: failed ?? 0,
+    taskSeconds,
+    gateSeconds: gate ?? 0,
+    ...(maxGateSeconds === undefined ? {} : { maxGateSeconds }),
+    repeatRuns: again ?? 0,
+    repeatSeconds: againSeconds ?? 0,
+    reviewSeconds: review ?? 0,
+    designRounds: design ?? 0,
+    designSeconds: designTime ?? 0,
+    designNoVerdictRounds: designNone ?? 0,
+    ...(uiShots === undefined ? {} : { uiShots }),
+    ...(uiBytes === undefined ? {} : { uiBytes }),
+    ...(uiSeconds === undefined ? {} : { uiSeconds }),
+    reviewers,
   };
 }
 
