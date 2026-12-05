@@ -9,16 +9,27 @@ import { defaultReviewers, resolveReview } from './review-setting.ts';
 
 const file = (text: string, path = '/repo/weftwork.yaml') => ({ path, text });
 
-test('no file: Gemini Neon, then Codex, then Opus, a panel of 1, 3 rounds, 5 when sensitive, 1200 s, slow after 300 s', () => {
+test('no file: Gemini Neon, then Codex, then Opus, a panel of 1, 3 rounds, 5 when sensitive, 420 s, slow after 180 s', () => {
   const result = resolveReview({ user: null, repo: null });
   assert.deepEqual(result, {
     ok: true,
-    review: { reviewers: defaultReviewers, panel: 1, maxRounds: 3, maxRoundsSensitive: 5, timeoutSeconds: 1200, slowSeconds: 300, sensitivePaths: [] },
+    review: { reviewers: defaultReviewers, panel: 1, maxRounds: 3, maxRoundsSensitive: 5, timeoutSeconds: 420, slowSeconds: 180, sensitivePaths: [] },
   });
   assert.deepEqual(
     defaultReviewers.map((command) => command.split(' ')[0]),
     ['agy', 'codex', 'claude'],
   );
+});
+
+test('user and repo YAML can still override timeout_seconds and slow_seconds above the tighter defaults', () => {
+  const user = file('---\nreview:\n  timeout_seconds: 900\n  slow_seconds: 240\n', '/home/u/.config/weftwork/config.yaml');
+  const repo = file('---\nreview:\n  timeout_seconds: 1200\n');
+  const fromUser = resolveReview({ user, repo: null });
+  assert.equal(fromUser.ok && fromUser.review.timeoutSeconds, 900);
+  assert.equal(fromUser.ok && fromUser.review.slowSeconds, 240);
+  const both = resolveReview({ user, repo });
+  assert.equal(both.ok && both.review.timeoutSeconds, 1200);
+  assert.equal(both.ok && both.review.slowSeconds, 240);
 });
 
 /** The argv a built-in reviewer's command gives its program: the same shell

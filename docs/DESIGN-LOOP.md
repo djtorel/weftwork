@@ -189,8 +189,8 @@ design:
   max_rounds: 5
   pass: 4
   stall_after: 2
-  timeout_seconds: 1200
-  slow_seconds: 300
+  timeout_seconds: 420
+  slow_seconds: 180
   max_images: 50
   panel: 2
   reviewers:

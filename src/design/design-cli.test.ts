@@ -136,6 +136,7 @@ test('a design round asks 2 reviewers by default, both at once, and the third on
 
 test('a design round goes on with the reviewers that have usage, says which to ask again, and does not ask that one in the next round', () => {
   const dir = makeTempDir();
+  const xdg = { XDG_CONFIG_HOME: makeTempDir() };
   const answer = join(dir, 'answer.txt');
   writeFileSync(answer, reply(5));
   const image = join(dir, 'home.desktop.png');
@@ -143,7 +144,7 @@ test('a design round goes on with the reviewers that have usage, says which to a
   const out = `touch ${dir}/ran; echo 'RESOURCE_EXHAUSTED: quota exceeded' >&2; exit 1`;
   const works = `cat ${JSON.stringify(answer)}`;
   const repo = makeTestRepo({ 'weftwork.yaml': `---\ndesign:\n  panel: 3\n  reviewers: [${[out, works, works].map((c) => JSON.stringify(c)).join(', ')}]\n` });
-  const one = run(repo, { images: [image], brief: 'b' });
+  const one = run(repo, { images: [image], brief: 'b' }, xdg);
   assert.equal(one.status, 0, one.stdout + one.stderr);
   assert.match(one.stdout, /^reviewer 1, touch: failed, out of usage: RESOURCE_EXHAUSTED: quota exceeded$/m);
   assert.match(one.stdout, /^time: \S+ s: touch \S+ s \(out of usage\), cat \S+ s, cat \S+ s$/m);
@@ -154,7 +155,7 @@ test('a design round goes on with the reviewers that have usage, says which to a
   assert.match(one.stdout, /^review again: 2 of 3 reviewers answered; touch did not \(out of usage: RESOURCE_EXHAUSTED: quota exceeded\)\. Go on with this round; list it in the pull request and the backlog$/m);
 
   rmSync(join(dir, 'ran'));
-  const two = run(repo, { images: [image], brief: 'b' });
+  const two = run(repo, { images: [image], brief: 'b' }, xdg);
   assert.equal(two.status, 0, two.stdout + two.stderr);
   assert.equal(existsSync(join(dir, 'ran')), false);
   assert.match(two.stdout, /^reviewer 3, touch: not asked, resting until \S+ \(out of usage: RESOURCE_EXHAUSTED: quota exceeded\)$/m);
@@ -162,6 +163,12 @@ test('a design round goes on with the reviewers that have usage, says which to a
   const page = readFileSync(/^record: (.+)$/m.exec(two.stdout)?.[1] ?? '', 'utf8');
   assert.match(page, /^Reviewer 3 not asked: resting until /m);
   assert.doesNotMatch(page, /failed/);
+
+  // Resting is global under XDG_CONFIG_HOME, so a second repo skips touch too.
+  const other = makeTestRepo({ 'weftwork.yaml': `---\ndesign:\n  panel: 2\n  reviewers: [${[out, works, works].map((c) => JSON.stringify(c)).join(', ')}]\n` });
+  const across = run(other, { images: [image], brief: 'b' }, xdg);
+  assert.equal(across.status, 0, across.stdout + across.stderr);
+  assert.equal(existsSync(join(dir, 'ran')), false, 'resting state from the first repo skipped touch in the second repo');
 });
 
 test('a lesson is kept in the clone and reaches the next round', () => {

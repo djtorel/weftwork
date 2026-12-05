@@ -1,14 +1,15 @@
 // story: e11s03
 // Which reviewers rest (docs/REVIEW.md § A reviewer with no usage). A
-// reviewer that ran out of usage, timed out or was stopped as slow is not
-// asked again for an hour: the rounds after it start with the reviewers that
-// can answer, and do not wait on it again. The record is one file in the
-// common git dir, so every worktree of the clone shares it. It only saves
-// time: a record that is missing or cannot be read rests no one.
-import { join } from 'node:path';
+// reviewer that ran out of usage, failed authentication, timed out or was
+// stopped as slow is not asked again for an hour: the rounds after it start
+// with the reviewers that can answer, and do not wait on it again. The record
+// is one global file in the user config dir (`~/.config/weftwork/`, respecting
+// `XDG_CONFIG_HOME`), so every repository and worktree shares it. It only
+// saves time: a record that is missing or cannot be read rests no one.
+import { dirname, join } from 'node:path';
 import type { Failure } from '../shared/errors.ts';
 import { readRegularFile, writeAtomic } from '../shared/regular-file.ts';
-import { commonDir } from '../guard/guard-worktree.ts';
+import { userSettingPath } from '../engine/budget.ts';
 import { reviewerName } from './review.ts';
 
 /** How long a reviewer rests after it could not answer. */
@@ -21,10 +22,13 @@ export type Skipped = { name: string; ok: false; error: string; skipped: true; s
 
 const maxBytes = 64 * 1024;
 
-/** `<common git dir>/weftwork/reviewers-resting.json` for the clone that holds `cwd`. */
-export async function restingPath(cwd: string): Promise<string | null> {
-  const common = await commonDir(cwd);
-  return common === null ? null : join(common, 'weftwork', 'reviewers-resting.json');
+/** `$XDG_CONFIG_HOME/weftwork/reviewers-resting.json`, or
+ * `$HOME/.config/weftwork/reviewers-resting.json` when XDG_CONFIG_HOME is
+ * unset, empty or relative (the same directory as the user setting file).
+ * Null when neither gives an absolute directory. */
+export function restingPath(env: NodeJS.ProcessEnv): string | null {
+  const setting = userSettingPath(env);
+  return setting === null ? null : join(dirname(setting), 'reviewers-resting.json');
 }
 
 /** The reviewers that still rest at `now`. */
@@ -76,8 +80,8 @@ export function keepResting(path: string, results: readonly { name: string; ok: 
 /** Run a round's reviewers without the resting ones, and keep who must rest
  * after it. `note` is set when the record could not be written; `seconds`
  * is how long the reviewers took in all. */
-export async function withRest<T extends { name: string; ok: boolean; error?: string; rest?: boolean }>(cwd: string, order: readonly string[], run: (ask: string[]) => Promise<T[]>, now: () => Date = () => new Date()): Promise<{ results: (T | Skipped)[]; note: string | null; seconds: number }> {
-  const path = await restingPath(cwd);
+export async function withRest<T extends { name: string; ok: boolean; error?: string; rest?: boolean }>(env: NodeJS.ProcessEnv, order: readonly string[], run: (ask: string[]) => Promise<T[]>, now: () => Date = () => new Date()): Promise<{ results: (T | Skipped)[]; note: string | null; seconds: number }> {
+  const path = restingPath(env);
   const { ask, skipped } = askOrder(order, path === null ? {} : readResting(path, now()));
   const started = now().getTime();
   const results = await run(ask);

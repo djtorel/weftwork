@@ -40,6 +40,7 @@ import { applyBudget } from './engine/budget.ts';
 import { printAnswer } from './shared/cli-io.ts';
 import { runEngine } from './engine/engine.ts';
 import { parseRequest } from './engine/gate.ts';
+import { runKey } from './engine/reuse.ts';
 import { badInputExitCode, exitCodes } from './engine/states.ts';
 
 const maxInputBytes = 1024 * 1024;
@@ -129,7 +130,8 @@ if (read.ok) {
   // The budget setting files set the limits (e09s01); a bad file is bad input.
   const budgeted = parsed.ok ? await applyBudget(parsed.request, process.env) : parsed;
   if (budgeted.ok) {
-    const answer = await runEngine(budgeted.request, controller.signal);
+    const request = { ...budgeted.request, hookKey: runKey(budgeted.request.cwd, process.env) };
+    const answer = await runEngine(request, controller.signal);
     printAnswer(answer, exitCodes[answer.state]);
   } else {
     failUnreadable(budgeted.error);

@@ -6,7 +6,7 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cliEnv, cliPath, stopInput } from './hook-cli-test-helpers.ts';
 import { cleanupTempDirs, makeTempDir, makeTestRepo, readRepoLedger } from '../test-support/test-helpers.ts';
@@ -107,22 +107,63 @@ test('a failure of the same command after the pass runs the command again', () =
   assert.equal(runs(), 2);
 });
 
-test('a pass the engine CLI ran, not the hook, is not reused', () => {
+test('a second stop with different volatile session env vars still reuses the pass', () => {
   const repo = makeTestRepo();
   const { command, runs } = countingCommand();
-  assert.equal(runEngineCli(repo, command), 0, 'the engine CLI run passed');
+  const first = runHook(repo, command, { SHLVL: '1', OLDPWD: '/tmp/a', CLAUDE_SESSION_ID: 's1', T3_THREAD_ID: 't1' });
+  assert.equal(first.status, 0, first.stderr);
   assert.equal(runs(), 1);
-  runHook(repo, command);
-  assert.equal(runs(), 2, 'the hook ran the command itself');
+  const second = runHook(repo, command, { SHLVL: '4', OLDPWD: '/tmp/b', CLAUDE_SESSION_ID: 's2', T3_THREAD_ID: 't2', MISE_SHELL: 'bash' });
+  assert.equal(second.status, 0, second.stderr);
+  assert.equal(runs(), 1, 'volatile session vars do not invalidate reuse');
+  assert.match(second.stdout, /reused the pass of \d{4}-\d\d-\d\dT[\d:.]+Z on this tree/);
 });
 
-test('the engine CLI ignores a stopHook key: its pass is not marked and not reused', async () => {
+test('a pass the engine CLI ran on the same tree and environment is reused by the Stop hook', async () => {
   const repo = makeTestRepo();
   const { command, runs } = countingCommand();
-  assert.equal(runEngineCli(repo, command, {}, { stopHook: true }), 0);
-  assert.equal((await readRepoLedger(repo)).entries[0]?.hookKey, undefined);
-  runHook(repo, command);
-  assert.equal(runs(), 2);
+  assert.equal(runEngineCli(repo, command, { SHLVL: '3', T3_THREAD_ID: 't1', CLAUDE_CODE_ENTRYPOINT: 'bash' }), 0, 'the engine CLI run passed');
+  assert.equal(runs(), 1);
+  assert.ok(typeof (await readRepoLedger(repo)).entries[0]?.hookKey === 'string', 'engine CLI wrote a reuse key');
+  const out = runHook(repo, command, { SHLVL: '1', T3_THREAD_ID: 't2', CLAUDE_CODE_ENTRYPOINT: 'hook' });
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(runs(), 1, 'the hook reused the engine CLI pass');
+  assert.match(out.stdout, /reused the pass of \d{4}-\d\d-\d\dT[\d:.]+Z on this tree/);
+});
+
+test('a pass the engine CLI ran with a tampered PATH or different cwd is not reused by the Stop hook', () => {
+  const repo = makeTestRepo();
+  const { command, runs } = countingCommand();
+  const fake = { PATH: `${makeTempDir()}:${process.env.PATH}` };
+  assert.equal(runEngineCli(repo, command, fake), 0);
+  assert.equal(runs(), 1);
+  const out = runHook(repo, command);
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(runs(), 2, 'the real hook did not trust a tampered PATH pass');
+  assert.doesNotMatch(out.stdout, /reused/);
+
+  const sub = join(repo, 'sub');
+  mkdirSync(sub);
+  const { command: subCmd, runs: subRuns } = countingCommand();
+  assert.equal(runEngineCli(sub, subCmd, hostEnv(repo)), 0);
+  assert.equal(subRuns(), 1);
+  const subOut = runHook(repo, subCmd);
+  assert.equal(subOut.status, 0, subOut.stderr);
+  assert.equal(subRuns(), 2, 'a pass from a subdirectory is not reused for the project root');
+  assert.doesNotMatch(subOut.stdout, /reused/);
+});
+
+test('the engine CLI never reuses a prior pass and ignores caller-supplied stopHook or hookKey', async () => {
+  const repo = makeTestRepo();
+  const { command, runs } = countingCommand();
+  assert.equal(runEngineCli(repo, command), 0);
+  assert.equal(runs(), 1);
+  // Passing stopHook or hookKey in JSON must neither skip execution nor overwrite the computed key.
+  assert.equal(runEngineCli(repo, command, {}, { stopHook: 'forged', hookKey: 'forged' }), 0);
+  assert.equal(runs(), 2, 'engine CLI ran the command again');
+  const entries = (await readRepoLedger(repo)).entries;
+  assert.notEqual(entries[1]?.hookKey, 'forged');
+  assert.equal(entries[1]?.hookKey, entries[0]?.hookKey);
 });
 
 test('a pass from a hook call with another environment is not reused (review r1m1)', () => {

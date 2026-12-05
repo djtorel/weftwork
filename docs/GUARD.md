@@ -182,9 +182,18 @@ only when the Stop hook is live and the guard is not `not registered` or
   `weftwork/config.yaml`, `weftwork/state.yaml`, `ledger.jsonl`,
   `decisions.jsonl`, `override.json`, `last-call.json`,
   `claude-install-cli`. The install command is on the list because it rewrites the hook entries.
+  Clearly read-only commands (`git status`, `git diff`, `git log`, `git show`,
+  `rg`, `grep`, `ls`, `wc`, `head`, `tail`, with no redirections, shell
+  expansions, mutation options or chaining into non-read-only commands) are
+  allowed when they only mention `weftwork.yaml`, `.git/weftwork` or
+  `decisions.jsonl`.
   The command is also blocked when one of its path-like words (split at
   spaces, quotes, `;`, `|`, `&`, `(`, `)`, `<`, `>`, `=` and `$`) is on the
-  protected-paths list. A word that starts with the project root is matched
+  protected-paths list. For `*.key`, `*.pem` and `*.p12`, Bash matching uses
+  shell-aware file-path detection (`src/guard/guard-bash.ts`) so code-property
+  identifiers (`event.key`, `p.key`, `s/drawings?.key`) in search patterns and
+  inline scripts are not false-blocked while real credential file paths stay
+  blocked. A word that starts with the project root is matched
   from the root.
 - **Any other tool** is allowed. An input the guard cannot read is blocked.
 
@@ -220,7 +229,8 @@ The Bash match is a known partial guard. It reads text, not intent:
 - A command can build a path the text does not show: a variable, a glob,
   `cd .git && ...`, a script file the agent wrote first, or another
   program that writes the file.
-- A command that only reads or mentions a protected path is blocked too.
+- A command that only reads or mentions most protected paths (such as
+  `cat`, settings files, the ledger or credentials) is blocked too.
   Use the Read tool to read the file. To put the path in a commit message
   or a pull request body, write the text to a file and pass the file.
 - A missing `weftwork` command blocks (see Install), but a crash after it
@@ -236,10 +246,9 @@ The Bash match is a known partial guard. It reads text, not intent:
   protected-paths list, so a file tool cannot write them; a Bash command
   such as `npm install` that changes `node_modules` without naming them
   still can.
-- The protected-paths match on Bash words gives false positives too: a
-  word such as `x.key` in a `node -e` script, or `.env` in a commit
-  message, blocks the command. Write the script or the message to a file
-  and pass the file. `grep --exclude-dir=.git` is blocked; use `git grep`
-  or the Grep tool.
+- The protected-paths match on Bash words can still give false positives: a
+  word such as `.env` in a commit message blocks the command. Write the
+  message to a file and pass the file. `grep --exclude-dir=.git` is blocked;
+  use `git grep` or the Grep tool.
 - The guard protects only the paths on these lists. It does not stop a
   read of a credential file: Read is not a tool it watches.

@@ -320,26 +320,29 @@ session runs, so the last turn can be missing from the count.
 
 ### A reused pass
 
-The Stop hook runs at every stop. When the tree has not changed since its
-own last pass, it does not run the command again. It allows the stop and
-says `reused the pass of <time> on this tree`. All of these must be true:
+The Stop hook runs at every stop. When the tree has not changed since the
+last pass of the declared command, it does not run the command again. It
+allows the stop and says `reused the pass of <time> on this tree`. All of
+these must be true:
 
 - The last run of the exact command string in the ledger is `done`.
 - No stop state other than `done` follows that run (the PR proof's rule,
   `docs/PR-PROOF.md`).
 - The run saw the tree as it is now: the fingerprint of the tracked and
   the untracked, not ignored, files is the same.
-- The Stop hook itself ran that pass, in the same project directory and
-  the same environment. The run line keeps `hookKey`, a SHA-256 of the
-  directory and every environment variable. A pass from the engine CLI has
-  no key and is never reused: the agent sets its environment and its
-  `cwd`. A hook call the agent starts itself, such as with a fake check
-  first on `PATH`, has another environment, so its pass is not reused
-  either.
+- The pass ran in the same canonical project directory and the same
+  security-relevant environment (`PATH`, linker, runtime, toolchain and
+  `HOME` variables). Both the Stop hook and the engine CLI write `hookKey`,
+  a SHA-256 of the directory and that deterministic environment subset, so
+  volatile shell/session variables (`SHLVL`, `OLDPWD`, `CLAUDE_*`, `T3_*`,
+  etc.) do not force redundant runs and the Stop hook reuses an identical-tree
+  pass that `weftwork engine` just ran. A call with a tampered `PATH`,
+  runtime override or different directory has another key, so its pass is
+  not reused.
 
 Any doubt runs the command as before: no ledger, a ledger or a tree that
 cannot be read, a changed file, another command, a later failure, or a
-change to any environment variable of the hook. The
+change to any security-relevant environment variable. The
 stop rules still answer first: a ceiling that is reached answers
 `exhausted`, not the reused pass.
 

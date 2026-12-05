@@ -261,3 +261,147 @@ test('AC-e10s01-09 a Bash command that names no protected path is allowed, look-
     assert.deepEqual(guardCall(bash(command), f.paths), { block: false }, command);
   }
 });
+
+test('code-property .key identifiers and regexes in Bash commands are allowed while real *.key/*.pem/*.p12 paths stay blocked', () => {
+  const f = fixture();
+  const allowed = [
+    "rg 'event.key' src/",
+    "rg 'parameter.key' src/",
+    "rg 'p.key' src/",
+    "rg 'entry.key' src/",
+    "rg 'port.key' src/",
+    "rg 's/drawings?.key' src/",
+    "rg -g '*.ts' 'event.key' src/",
+    "rg -e 'parameter.key' -e 'port.key' src/",
+    "grep -rn 'entry.key' src/",
+    "python3 -c 'for p in items: print(p.key, entry.key)'",
+    'python -c "print(parameter.key, port.key)"',
+    "node -e 'console.log(event.key, parameter.key, p.key, entry.key, port.key)'",
+    "node -pe 'event.key'",
+    "perl -pe 's/drawings?.key//g' src/a.ts",
+    "grep -ne 'event.key' src/",
+    "node -e 'const x = drawings?.key; console.log(x)'",
+    "sed -i 's/drawings?.key/drawings?.id/g' src/a.ts",
+    "sed -i 's/drawings?.key//' src/a.ts",
+    "jq '.key' package.json",
+    "jq '.items[].key' data.json",
+    "git grep 'event.key'",
+    "git log -S 'parameter.key'",
+    "rg 'event.key' weftwork.yaml",
+  ];
+  for (const command of allowed) {
+    assert.deepEqual(guardCall(bash(command), f.paths), { block: false }, `should allow: ${command}`);
+  }
+
+  const blockedCommands = [
+    'echo secret > tls.key',
+    'echo secret > event.key',
+    'echo secret >> server.pem',
+    'chmod 600 certs/server.pem',
+    'chmod 600 tls.key',
+    'rm private.key',
+    'rm *.key',
+    'cp a.txt ./tls.key',
+    'cp a.txt /etc/ssl/server.key',
+    'cp a.txt "$HOME/app.p12"',
+    'mv foo.txt keystore.p12',
+    'openssl genrsa -out server.key 2048',
+    'dd if=a of=tls.key',
+    'cat tls.key',
+    "sed -i 's/a/b/' server.key",
+    "rg 'BEGIN' tls.key",
+    "rg 'weftwork.yaml' tls.key",
+    "grep 'BEGIN' certs/server.pem",
+    "grep -nf tls.key src/",
+    'node -c tls.key',
+    './tls.key',
+    'rm s/server.key',
+    'rm y/server.pem',
+    './scripts/rg event.key src/',
+    'node -e "require(\'fs\').writeFileSync(\'tls.key\', \'x\')"',
+    'node -e "require(\'fs\').writeFileSync(\'s/server.key\', \'x\')"',
+    'python3 -c "open(\'server.pem\', \'w\').write(\'x\')"',
+    'python3 -c "open(\'y/server.pem\', \'w\').write(\'x\')"',
+    'node -e \'fs.writeFileSync("app.p12", "x")\'',
+    'node -e "fs.writeFileSync(\'./tls.key\', \'x\')"',
+    'python3 -c "open(\'certs/server.key\', \'w\').write(\'x\')"',
+    "sh -c 'echo x > tls.key'",
+    'echo $(cat tls.key)',
+    "node -e 'tls.key",
+  ];
+  for (const command of blockedCommands) {
+    assert.equal(guardCall(bash(command), f.paths).block, true, `should block: ${command}`);
+  }
+  // File tools still protect every *.key / *.pem / *.p12 path unconditionally.
+  for (const target of ['event.key', 'tls.key', 'certs/server.pem', 'app.p12']) {
+    assert.equal(guardCall(edit('Write', join(f.project, target)), f.paths).block, true, target);
+  }
+});
+
+test('clearly read-only Bash commands mentioning weftwork.yaml, .git/weftwork or decisions.jsonl are allowed while mutations, chaining and other protected paths stay blocked', () => {
+  const f = fixture();
+  const allowed = [
+    'git status',
+    'git status -- weftwork.yaml',
+    'git diff weftwork.yaml',
+    'git diff -- weftwork.yaml',
+    'git log -n 5 -- weftwork.yaml',
+    'git show HEAD:weftwork.yaml',
+    'git --no-pager diff weftwork.yaml',
+    'rg weftwork.yaml src/',
+    "rg 'decisions.jsonl' src/",
+    "rg '.git/weftwork' src/",
+    'grep -n weftwork.yaml docs/GUARD.md',
+    'ls -la .git/weftwork',
+    'ls -la .git/weftwork/',
+    `ls -la ${f.engine}`,
+    'wc -l weftwork.yaml',
+    'wc -l .git/weftwork/decisions.jsonl',
+    'head -n 20 weftwork.yaml',
+    'tail -n 20 .git/weftwork/decisions.jsonl',
+    `tail -n 20 ${join(f.engine, 'decisions.jsonl')}`,
+    'rg weftwork.yaml src/ | head -n 20',
+    'git diff weftwork.yaml | wc -l',
+    'ls .git/weftwork && wc -l .git/weftwork/decisions.jsonl',
+  ];
+  for (const command of allowed) {
+    assert.deepEqual(guardCall(bash(command), f.paths), { block: false }, `should allow: ${command}`);
+  }
+
+  const blockedCommands = [
+    'git diff weftwork.yaml > /tmp/out',
+    'git diff --output=weftwork.yaml',
+    'git log --output weftwork.yaml',
+    'git show --output=weftwork.yaml HEAD',
+    "git -c core.pager='rm weftwork.yaml' log weftwork.yaml",
+    "PAGER='rm weftwork.yaml' git log weftwork.yaml",
+    'GIT_EXTERNAL_DIFF=sh git diff weftwork.yaml',
+    "rg --pre='rm weftwork.yaml' x weftwork.yaml",
+    'rg --hostname-bin=./weftwork.yaml --hyperlink-format=file x src/',
+    'rg --hostname-bin ./weftwork.yaml --hyperlink-format=file x src/',
+    './scripts/ls weftwork.yaml',
+    '/tmp/evil/git status weftwork.yaml',
+    'rg weftwork.yaml src/ | tee weftwork.yaml',
+    'rg weftwork.yaml src/ | xargs rm',
+    'git status && rm -rf .git/weftwork',
+    'git diff weftwork.yaml; echo x > weftwork.yaml',
+    "ls .git/weftwork && sed -i 's/a/b/' weftwork.yaml",
+    'ls $(rm weftwork.yaml)',
+    'ls `rm weftwork.yaml`',
+    'git diff $FLAG weftwork.yaml',
+    'cat weftwork.yaml',
+    'head -n 20 .git/weftwork/ledger.jsonl',
+    'head -n 20 .git/weftwork/override.json',
+    'head -n 20 .git/weftwork/state.yaml',
+    'head -n 20 .git/hooks/pre-commit',
+    'head -n 20 .claude/settings.json',
+    'head -n 20 .env',
+    'tail -n 5 ~/.ssh/id_rsa',
+    'rg SECRET .env',
+    'git diff weftwork.yaml .env',
+    'head -n 10 .git/hooks/weftwork.yaml',
+  ];
+  for (const command of blockedCommands) {
+    assert.equal(guardCall(bash(command), f.paths).block, true, `should block: ${command}`);
+  }
+});
