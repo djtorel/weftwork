@@ -26,8 +26,9 @@
 // last run of the command it read (`after`), since it writes no run line.
 //
 // One exception to C4, for the Stop hook only (`stopHook`): after the
-// refusals, a pass the hook itself ran on the same tree, in the same
-// directory and environment, is reused and the command does not run again
+// refusals, a pass that already ran on the same tree, in the same canonical
+// directory and security-relevant environment (from an earlier Stop hook or
+// from the engine CLI), is reused and the command does not run again
 // (reuse.ts). It writes no run line, so it is not a run in the budget. The
 // engine CLI never reuses a pass.
 import { randomUUID } from 'node:crypto';

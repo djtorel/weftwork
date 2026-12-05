@@ -110,8 +110,8 @@ async function main(): Promise<void> {
   const prompt = parts.join('\n\n');
   const panel = roundPanel(setting.review, { asked: asked as number | 'all' | undefined, sensitive: sensitive || scope.sensitiveBy !== null });
   const order = panelOrder(setting.review.reviewers, last?.answered);
-  // A resting reviewer (out of usage, or hung in an earlier round) is not asked (reviewer-rest.ts).
-  const rested = await withRest(cwd, order, (ask) => runReviewers(ask, panel.size, setting.review, cwd, reviewPrompt(prompt), env)).finally(() => (copies === null ? undefined : removeImages(copies)));
+  // A resting reviewer (out of usage, auth failed, or hung in an earlier round) is not asked (reviewer-rest.ts).
+  const rested = await withRest(process.env, order, (ask) => runReviewers(ask, panel.size, setting.review, cwd, reviewPrompt(prompt), env)).finally(() => (copies === null ? undefined : removeImages(copies)));
   const replies = rested.results;
   const after = await fingerprintTree(cwd);
   const changed = !after.ok || after.fingerprint !== tree.fingerprint;

@@ -43,8 +43,9 @@ export type LedgerEntry = {
   /** The engine call that wrote the line; absent on a line from before run
    * ids, or from runGate outside the engine. */
   runId?: string;
-  /** Set only on a run by the Stop hook: the key of the directory and the
-   * environment it ran in. The hook reuses only such a pass (reuse.ts). */
+  /** The reuse key of the canonical directory and security-relevant
+   * environment the command ran in, written by both the Stop hook and the
+   * engine CLI. The Stop hook reuses only a pass with the same key (reuse.ts). */
   hookKey?: string;
   /** How long the command ran, in seconds; absent on a line from before
    * the history counted time (docs/HISTORY.md § Time). */

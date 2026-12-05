@@ -33,7 +33,7 @@ function readyRepo(review: string): string {
 }
 
 const reviewers = (...commands: string[]) => `  reviewers:\n${commands.map((c) => `    - ${JSON.stringify(c)}\n`).join('')}`;
-const review = (repo: string, extra: object = {}) => node(reviewCli, repo, { command: verify, brief: 'Review the diff.', ...extra });
+const review = (repo: string, extra: object = {}, env: NodeJS.ProcessEnv = {}) => node(reviewCli, repo, { command: verify, brief: 'Review the diff.', ...extra }, env);
 
 test('the done gate has not passed: exit 4, and no reviewer runs', () => {
   const marker = join(makeTempDir(), 'ran');
@@ -352,9 +352,10 @@ test('a later round asks first the reviewer that answered the last one, and the 
 
 test('a reviewer out of usage is replaced at once and rests: the next round does not ask it, and says to review again', () => {
   const dir = makeTempDir();
+  const xdg = { XDG_CONFIG_HOME: makeTempDir() };
   const out = `touch ${dir}/ran; echo "ERROR: You've hit your usage limit. Try again at 9:44 AM." >&2; exit 1`;
   const repo = readyRepo(reviewers(out, "echo 'VERDICT: APPROVE'"));
-  const one = review(repo);
+  const one = review(repo, {}, xdg);
   assert.equal(one.status, 0, one.stdout + one.stderr);
   assert.match(one.stdout, /^reviewer 1, touch: failed, out of usage: ERROR: You've hit your usage limit\. Try again at 9:44 AM\.$/m);
   assert.match(one.stdout, /^reviewer 2, echo: 0 must-fix, 0 should-fix$/m);
@@ -362,13 +363,32 @@ test('a reviewer out of usage is replaced at once and rests: the next round does
   assert.doesNotMatch(one.stdout, /^review again:/m);
 
   rmSync(join(dir, 'ran'));
-  const two = review(repo, { panel: 'all' });
+  const two = review(repo, { panel: 'all' }, xdg);
   assert.equal(two.status, 0, two.stdout + two.stderr);
   assert.equal(existsSync(join(dir, 'ran')), false);
   assert.match(two.stdout, /^reviewer 1, echo: 0 must-fix, 0 should-fix$/m);
   assert.match(two.stdout, /^reviewer 2, touch: not asked, resting until \d{4}-\d\d-\d\dT\d\d:\d\dZ \(out of usage: ERROR: You've hit your usage limit\. Try again at 9:44 AM\.\)$/m);
   assert.match(two.stdout, /^review again: 1 of 2 reviewers answered; touch did not \(resting until .*\)\. Go on with this round; list it in the pull request and the backlog$/m);
   assert.match(two.stdout, /^time: \S+ s: echo \S+ s, touch 0 s \(not asked\)$/m);
+});
+
+test('an auth-failing reviewer rests globally across separate repositories', () => {
+  const dir = makeTempDir();
+  const xdg = { XDG_CONFIG_HOME: makeTempDir() };
+  const broken = `touch ${dir}/ran; echo "error: authentication failed or timed out" >&2; exit 1`;
+  const repoA = readyRepo(reviewers(broken, "echo 'VERDICT: APPROVE'"));
+  const repoB = readyRepo(reviewers(broken, "echo 'VERDICT: APPROVE'"));
+
+  const one = review(repoA, {}, xdg);
+  assert.equal(one.status, 0, one.stdout + one.stderr);
+  assert.match(one.stdout, /^reviewer 1, touch: failed, auth failed: error: authentication failed or timed out$/m);
+  assert.equal(existsSync(join(dir, 'ran')), true);
+
+  rmSync(join(dir, 'ran'));
+  const two = review(repoB, {}, xdg);
+  assert.equal(two.status, 0, two.stdout + two.stderr);
+  assert.equal(existsSync(join(dir, 'ran')), false, 'resting state from repoA skipped touch in repoB');
+  assert.match(two.stdout, /^reviewer 2, touch: not asked, resting until \d{4}-\d\d-\d\dT\d\d:\d\dZ \(auth failed: error: authentication failed or timed out\)$/m);
 });
 
 test('the report and the ledger say how long the round and each reviewer took, and how each ended', async () => {

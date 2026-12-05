@@ -25,6 +25,7 @@ import { lstatSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, matchesGlob, resolve, sep } from 'node:path';
 import { userSettingPath } from '../engine/budget.ts';
 import { userSettingsPath } from '../claude/claude-settings-file.ts';
+import { isReadOnlyBash, protectedExtensionWord } from './guard-bash.ts';
 import { pushToMain, type PushContext } from './guard-push.ts';
 import { isRecord } from '../shared/json.ts';
 
@@ -139,9 +140,14 @@ function matchesNames(names: string[], pattern: string): boolean {
   return false;
 }
 
+/** Built-in extension-only credential patterns; file tools match these
+ * directly, while Bash uses shell-aware file-path detection in guard-bash.ts
+ * so code-property tokens like `event.key` do not false-block. */
+const extensionOnlyPatterns = new Set(['*.pem', '*.key', '*.p12']);
+
 /** True when the names hit an entry of the list and none of its exceptions. */
-function hitsPattern(names: string[], paths: GuardPaths): boolean {
-  return paths.patterns.some(
+function hitsPattern(names: string[], patterns: readonly ProtectedPattern[]): boolean {
+  return patterns.some(
     ({ pattern, except }) => matchesNames(names, pattern) && !except.some((allowed) => matchesNames(names, allowed)),
   );
 }
@@ -197,7 +203,7 @@ function isInside(path: string, dir: string): boolean {
 function isProtected(path: string, paths: GuardPaths): boolean {
   if (paths.allowed.some((file) => canonical(file) === path)) return false;
   if (paths.files.some((file) => canonical(file) === path) || paths.dirs.some((dir) => isInside(path, canonical(dir)))) return true;
-  return hitsPattern(namesFrom(path, canonical(paths.root)), paths);
+  return hitsPattern(namesFrom(path, canonical(paths.root)), paths.patterns);
 }
 
 function blocked(tool: string, target: string, why: string): GuardAnswer {
@@ -246,6 +252,40 @@ function wholeToken(text: string): RegExp {
   return new RegExp(`${escaped}(?![^\\s'"\`;|&)<>])`, 'g');
 }
 
+/** A read-only filename token (`weftwork.yaml`, `decisions.jsonl`): allows
+ * trailing search punctuation (`weftwork.yaml:`) but not path/name suffixes. */
+function readOnlyFileToken(text: string): RegExp {
+  const escaped = text.replace(/[.*+?^$|()[\]{}\\]/g, '\\$&');
+  return new RegExp(`${escaped}(?![A-Za-z0-9._/-])`, 'g');
+}
+
+/** Exact directory and file mentions exempted when a Bash command is proven
+ * read-only: `weftwork.yaml`, `.git/weftwork`, and `decisions.jsonl` (never
+ * `ledger.jsonl`, `override.json`, `state.yaml`, settings, or credentials). */
+function readOnlyTargets(guard: GuardPaths): { fileTokens: string[]; dirTokens: string[]; words: Set<string> } {
+  const roots = [guard.root, canonical(guard.root)];
+  const dirs = guard.dirs.flatMap((dir) => [dir, canonical(dir)]);
+  const fileTokens = [
+    ...dirs.map((dir) => join(dir, 'decisions.jsonl')),
+    '.git/weftwork/decisions.jsonl',
+    ...roots.map((root) => join(root, 'weftwork.yaml')),
+    'weftwork.yaml',
+    'decisions.jsonl',
+  ];
+  const dirTokens = [...dirs.flatMap((dir) => [`${dir}/`, dir]), '.git/weftwork/', '.git/weftwork'];
+  const words = new Set([
+    '.git/weftwork',
+    '.git/weftwork/decisions.jsonl',
+    ...dirs,
+    ...dirs.map((dir) => join(dir, 'decisions.jsonl')),
+  ]);
+  return { fileTokens, dirTokens, words };
+}
+
+function normalizeWordPath(word: string): string {
+  return word.replace(/^(?:\.\/)+/, '').replace(/\/+$/, '');
+}
+
 /** Whether `name` is a path in `cwd`; true in doubt, and for a cwd outside
  * the worktree, where git would run on another repository. */
 function isPathIn(cwd: unknown, root: string, name: string): boolean {
@@ -272,19 +312,35 @@ function checkBash(command: unknown, cwd: unknown, guard: GuardPaths, worktree: 
   const push = worktree === null ? null : pushToMain(command, worktree.branch, pushContext(worktree, cwd));
   const step = "a push to main, master or the remote's default branch is the owner's step";
   if (push !== null) return blocked('Bash', 'git push', `${push}, and ${step}. ${askOwner}`);
-  const text = guard.allowedText.reduce((rest, allowed) => rest.replace(wholeToken(allowed), ''), command);
-  const needle = guard.needles.find((name) => text.includes(name)) ?? protectedWord(command, guard);
+  const readOnly = isReadOnlyBash(command);
+  let text = guard.allowedText.reduce((rest, allowed) => rest.replace(wholeToken(allowed), ''), command);
+  const ro = readOnly ? readOnlyTargets(guard) : null;
+  if (ro !== null) {
+    text = ro.fileTokens.reduce((rest, token) => rest.replace(readOnlyFileToken(token), ''), text);
+    text = ro.dirTokens.reduce((rest, token) => rest.replace(wholeToken(token), ''), text);
+  }
+  const needle =
+    guard.needles.find((name) => text.includes(name)) ??
+    protectedWord(command, guard, ro?.words ?? null) ??
+    protectedExtensionWord(command);
   return needle === undefined
     ? { block: false }
     : blocked('Bash', needle, `the command names ${needle}, which is protected: ${ownerOnly} ${byText}`);
 }
 
-/** The first path-like word of `command` on the protected-paths list. A word
- * that starts with the project root is read from the root. */
-function protectedWord(command: string, guard: GuardPaths): string | undefined {
+/** The first path-like word of `command` on the protected-paths list (excluding
+ * the built-in `*.key`/`*.pem`/`*.p12` patterns, which `protectedExtensionWord`
+ * checks with shell-aware file-path detection). A word that starts with the
+ * project root is read from the root. */
+function protectedWord(command: string, guard: GuardPaths, readOnlyWords: ReadonlySet<string> | null): string | undefined {
   const roots = [guard.root, canonical(guard.root)];
-  const words = command.split(/[\s'"`;|&()<>=$]+/).filter((word) => word !== '' && !guard.allowed.includes(word));
-  return words.find((word) => hitsPattern(namesFrom(word, roots.find((root) => isInside(word, root)) ?? null), guard));
+  const nonExt = guard.patterns.filter(({ pattern }) => !extensionOnlyPatterns.has(pattern));
+  const words = command.split(/[\s'"`;|&()<>=$]+/).filter((word) => {
+    if (word === '' || guard.allowed.includes(word)) return false;
+    if (readOnlyWords !== null && readOnlyWords.has(normalizeWordPath(word))) return false;
+    return true;
+  });
+  return words.find((word) => hitsPattern(namesFrom(word, roots.find((root) => isInside(word, root)) ?? null), nonExt));
 }
 
 /** Block or allow one PreToolUse input. A tool the guard does not watch is

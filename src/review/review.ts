@@ -174,13 +174,23 @@ export function usageLimit(text: string): string | null {
   return line === undefined ? null : line.trim().slice(0, 200);
 }
 
+const authWords = /authentication failed|not logged in|unauthorized|unauthenticated|invalid[ _]api[ _]key/i;
+
+/** The line of `text` that names an authentication or credential failure, or
+ * null. Only what a failed reviewer printed is read, never a reply: a review
+ * may quote these words. */
+export function authFailure(text: string): string | null {
+  const line = text.split('\n').find((candidate) => authWords.test(candidate));
+  return line === undefined ? null : line.trim().slice(0, 200);
+}
+
 /** Why the panel stopped a reviewer, as the abort reason of its signal;
  * `rest` when later rounds should not ask it for a while. */
 export type Stop = { error: string; rest: boolean; end: 'slow' | 'not-needed' };
 
 /** A reviewer's reply, or why there is none, and how long it ran. `rest`:
- * it is out of usage, timed out or was stopped as slow, so later rounds skip
- * it for a while (reviewer-rest.ts). */
+ * it is out of usage, failed authentication, timed out or was stopped as slow,
+ * so later rounds skip it for a while (reviewer-rest.ts). */
 export type Reply = { ok: true; stdout: string; seconds: number } | { ok: false; error: string; rest?: true; seconds: number; end: RunEnd };
 
 /** Run one reviewer command with `prompt` on its stdin. Never rejects. */
@@ -198,8 +208,11 @@ export async function runReply(command: string, cwd: string, prompt: string, tim
     const { error, rest, end } = stop?.reason as Stop;
     return rest ? { ok: false, error, rest, seconds, end } : { ok: false, error, seconds, end };
   }
-  const usage = usageLimit(`${out.stderrTail}\n${out.stdout.slice(-400)}`);
+  const tail = `${out.stderrTail}\n${out.stdout.slice(-400)}`;
+  const usage = usageLimit(tail);
   if (usage !== null) return { ok: false, error: `out of usage: ${usage}`, rest: true, seconds, end: 'usage' };
+  const auth = authFailure(tail);
+  if (auth !== null) return { ok: false, error: `auth failed: ${auth}`, rest: true, seconds, end: 'failed' };
   if (out.reason === 'timeout') return { ok: false, error: `timed out after ${timeoutSeconds} s`, rest: true, seconds, end: 'timeout' };
   return { ok: false, error: why(out, out.stderrTail), seconds, end: 'failed' };
 }

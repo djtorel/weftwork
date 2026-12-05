@@ -36,8 +36,8 @@ review:
   panel: 1
   max_rounds: 3
   max_rounds_sensitive: 5
-  timeout_seconds: 1200
-  slow_seconds: 300
+  timeout_seconds: 420
+  slow_seconds: 180
   sensitive_paths:
     - src/guard*.ts
 ```
@@ -48,8 +48,8 @@ review:
 | `panel` | How many reviewers must answer a round; the next in the list stands in for one that fails (below, The panel) | 1 to 5 | 1 |
 | `max_rounds` | Rounds on one branch | 1 to 10 | 3 |
 | `max_rounds_sensitive` | Rounds on one branch for a `sensitive` change | 1 to 10 | 5 |
-| `timeout_seconds` | Time for one reviewer | 1 to 3600 | 1200 |
-| `slow_seconds` | A reviewer with no reply after this long is slow: the next in the list starts as its stand-in (below, A reviewer with no usage). Set it to `timeout_seconds` to turn the rule off | 1 to 3600 | 300 |
+| `timeout_seconds` | Time for one reviewer | 1 to 3600 | 420 |
+| `slow_seconds` | A reviewer with no reply after this long is slow: the next in the list starts as its stand-in (below, A reviewer with no usage). Set it to `timeout_seconds` to turn the rule off | 1 to 3600 | 180 |
 | `sensitive_paths` | Glob patterns (as `ui.paths`); a change to a matching file gets `max_rounds_sensitive` whatever the brief says (R19: the change sets the tier, not the author). The files are compared with the default base, never the `base` in the request, so a base of `HEAD` cannot hide a committed change | 1 to 100 patterns | none |
 
 A file that cannot be used stops the review with exit 2, under the same
@@ -119,11 +119,14 @@ entries of one CLI share it.
 A round goes on with the reviewers that can answer. It does not wait for one
 that cannot:
 
-- **Out of usage.** A reviewer that fails and whose last output names a
-  usage limit (`usage limit`, `rate limit`, `quota`, `429`, `limit reached`
-  and the like) is reported as `failed, out of usage: <its line>`, and the
-  next in the list starts at once.
-- **Slow.** A reviewer with no reply after `slow_seconds` (300) is slow: it
+- **Out of usage or auth failure.** A reviewer that fails and whose last
+  output names a usage limit (`usage limit`, `rate limit`, `quota`, `429`,
+  `limit reached` and the like) or an authentication/credential failure
+  (`authentication failed`, `not logged in`, `unauthorized`, `invalid_api_key`
+  and the like) is reported as `failed, out of usage: <its line>` or
+  `failed, auth failed: <its line>`, rests for an hour, and the next in the
+  list starts at once.
+- **Slow.** A reviewer with no reply after `slow_seconds` (180) is slow: it
   runs on, and the next in the list starts as its stand-in when one of the 2
   places is free. When the panel has answered, the reviewers still running
   are stopped. With no stand-in left, a slow reviewer is stopped once another
@@ -131,11 +134,12 @@ that cannot:
   answered. So a hung reviewer costs about `slow_seconds`, not
   `timeout_seconds`. While no reviewer has answered, a slow one runs on to
   `timeout_seconds`, since it is the only verdict there can be.
-- **Resting.** A reviewer that was out of usage, timed out or was stopped as
-  slow rests for 60 minutes: later rounds, on any branch and in any worktree
-  of the clone, do not ask it, and the report shows it as `not asked,
-  resting until <time> (<why>)`. The record is
-  `<git common dir>/weftwork/reviewers-resting.json`; delete it to ask every
+- **Resting.** A reviewer that was out of usage, failed authentication, timed
+  out or was stopped as slow rests for 60 minutes: later rounds, across every
+  repository and worktree for the user, do not ask it, and the report shows it
+  as `not asked, resting until <time> (<why>)`. The record is
+  `$XDG_CONFIG_HOME/weftwork/reviewers-resting.json` (or
+  `~/.config/weftwork/reviewers-resting.json`); delete it to ask every
   reviewer again. A reviewer that answers rests no more. When every
   reviewer rests, each is asked, since a round with no reviewer has no
   verdict.

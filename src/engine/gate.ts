@@ -12,10 +12,11 @@ import { fingerprintTree, type FingerprintResult } from './tree.ts';
 /** `blocked`, `stallAfter` and `maxFailures` (e06s04), `maxRuns` (e09s02)
  * and `reserveRuns` (e09s03) are read for the engine; `runGate` ignores them.
  * `reserveRuns` is never parsed from the request: only the budget setting
- * files set it (applyBudget). `stopHook` is never parsed either: only the
- * Stop hook sets it (hookRequest), to the key of its directory and
- * environment. The run's ledger line keeps the key, and the engine may reuse
- * such a pass (reuse.ts). */
+ * files set it (applyBudget). `stopHook` and `hookKey` are never parsed from
+ * the request either: `stopHook` is set only by the Stop hook (hookRequest),
+ * enabling pass reuse and the Stop hook timeout; `hookKey` is set by the
+ * engine CLI (cli.ts) to the same normalized `runKey` so the Stop hook can
+ * reuse an identical-tree pass without re-running it (reuse.ts). */
 export type GateRequest = {
   command: string;
   cwd: string;
@@ -26,6 +27,7 @@ export type GateRequest = {
   maxRuns?: number;
   reserveRuns?: number;
   stopHook?: string;
+  hookKey?: string;
 };
 
 export type Reason =
@@ -242,7 +244,7 @@ export async function runLoggedGate(
   signal?: AbortSignal,
 ): Promise<LoggedVerdict> {
   const started = Date.now();
-  return record(path, await decide(request, signal), started, runId, request.stopHook);
+  return record(path, await decide(request, signal), started, runId, request.stopHook ?? request.hookKey);
 }
 
 /**

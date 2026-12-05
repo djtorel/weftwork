@@ -4,7 +4,7 @@
 // reviewer that fails is neither pass nor block) and the round ceiling.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { auditPrompt, diffReport, exhaustedReport, storedFindings, laterRoundPrompt, newOnUnchanged, panelOrder, parseReply, reviewPrompt, roundCeiling, roundPanel, roundReport, roundVerdict, roundsDone, roundsOn, runPanel, runReply, shortPanel, usageLimit, type ReviewerResult, type Stop } from './review.ts';
+import { auditPrompt, authFailure, diffReport, exhaustedReport, storedFindings, laterRoundPrompt, newOnUnchanged, panelOrder, parseReply, reviewPrompt, roundCeiling, roundPanel, roundReport, roundVerdict, roundsDone, roundsOn, runPanel, runReply, shortPanel, usageLimit, type ReviewerResult, type Stop } from './review.ts';
 import type { ReviewEntry } from './review-ledger.ts';
 
 test('the prompt is the brief, then the reply format the engine reads', () => {
@@ -307,6 +307,29 @@ test('a stand-in stopped as not needed is not out of usage, whatever it had prin
   assert.ok(stopped.seconds >= 0.3 && stopped.seconds < 10, `seconds: ${stopped.seconds}`);
   // One that ends by itself on its limit is out of usage, and rests.
   assert.deepEqual({ ...(await runReply("echo 'ERROR: usage limit' >&2; exit 1", process.cwd(), '', 30)), seconds: 0 }, { ok: false, error: 'out of usage: ERROR: usage limit', rest: true, end: 'usage', seconds: 0 });
+});
+
+test('an auth or credential failure in what a failed reviewer printed is found and triggers resting', async () => {
+  for (const line of [
+    'error: authentication failed or timed out',
+    'Error: Not logged in. Run claude login.',
+    'HTTP 401 Unauthorized',
+    'Error: invalid_api_key provided',
+  ]) {
+    assert.equal(authFailure(line), line, line);
+  }
+  for (const line of ['', 'sh: 1: agy: not found', 'exit 7', 'VERDICT: APPROVE']) {
+    assert.equal(authFailure(line), null, line);
+  }
+  assert.deepEqual(
+    { ...(await runReply("echo 'error: authentication failed or timed out' >&2; exit 1", process.cwd(), '', 30)), seconds: 0 },
+    { ok: false, error: 'auth failed: error: authentication failed or timed out', rest: true, end: 'failed', seconds: 0 },
+  );
+  // A stand-in stopped as not needed never rests, even if it printed auth words.
+  const stop = new AbortController();
+  const pending = runReply("echo 'reviewing authentication failed handling' >&2; sleep 20", process.cwd(), '', 30, undefined, stop.signal);
+  setTimeout(() => stop.abort({ error: 'stopped: not needed, the panel had answered', rest: false, end: 'not-needed' } satisfies Stop), 300);
+  assert.deepEqual({ ...(await pending), seconds: 0 }, { ok: false, error: 'stopped: not needed, the panel had answered', end: 'not-needed', seconds: 0 });
 });
 
 test('a round with fewer answers than its panel says which reviewers to ask again', () => {

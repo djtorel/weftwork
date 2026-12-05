@@ -107,8 +107,8 @@ async function main(): Promise<void> {
   const { WEFTWORK_IMAGES: _images, WEFTWORK_IMAGES_DIR: _dir, WEFTWORK_DIFF: _diff, ...env } = process.env;
   const names = images.images.map((image) => image.name);
   const reviewerEnv = { ...env, WEFTWORK_IMAGES: copies.paths.join(','), WEFTWORK_IMAGES_DIR: copies.dir };
-  // A resting reviewer (out of usage, or hung in an earlier round) is not asked (reviewer-rest.ts).
-  const { results, note, seconds } = await withRest(cwd, setting.design.reviewers, (ask) => runDesignReviewers({ ...setting.design, reviewers: ask }, cwd, prompt, names, reviewerEnv)).finally(() => removeImages(copies.dir));
+  // A resting reviewer (out of usage, auth failed, or hung in an earlier round) is not asked (reviewer-rest.ts).
+  const { results, note, seconds } = await withRest(process.env, setting.design.reviewers, (ask) => runDesignReviewers({ ...setting.design, reviewers: ask }, cwd, prompt, names, reviewerEnv)).finally(() => removeImages(copies.dir));
   const after = await fingerprintTree(cwd);
   const changed = !after.ok || after.fingerprint !== tree.fingerprint;
   const finished = finishRound({

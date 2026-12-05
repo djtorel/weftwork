@@ -30,7 +30,7 @@ export const defaultReviewers: readonly string[] = [
   'claude -p --model opus --effort high --setting-sources "" --tools Read,Grep,Glob,Bash --permission-mode dontAsk ${WEFTWORK_IMAGES_DIR:+--add-dir "$WEFTWORK_IMAGES_DIR"}',
 ];
 
-const builtIn: ReviewSetting = { reviewers: [...defaultReviewers], panel: 1, maxRounds: 3, maxRoundsSensitive: 5, timeoutSeconds: 1200, slowSeconds: 300, sensitivePaths: [] };
+const builtIn: ReviewSetting = { reviewers: [...defaultReviewers], panel: 1, maxRounds: 3, maxRoundsSensitive: 5, timeoutSeconds: 420, slowSeconds: 180, sensitivePaths: [] };
 
 const maxReviewers = 5;
 
