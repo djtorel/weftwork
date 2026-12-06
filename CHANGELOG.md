@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.7.0](https://github.com/djtorel/weftwork/compare/v0.6.0...v0.7.0) (2026-12-05)
+
+
+### Features
+
+* **claude:** let the owner set the Stop hook's command limit with budget.stop_hook_timeout_seconds, 1800 s by default ([#149](https://github.com/djtorel/weftwork/issues/149)) ([3a62f3a](https://github.com/djtorel/weftwork/commit/3a62f3a0d59eaf26d05005dac45969cc63d40f7b))
+* **gc:** add self-cleaning GC, diff-scoped screenshots, and anti-bloat guardrails ([#153](https://github.com/djtorel/weftwork/issues/153)) ([ccaf91f](https://github.com/djtorel/weftwork/commit/ccaf91f16960dd4a1e2316e3f12b29feb21acab0))
+
+
+### Performance
+
+* **engine:** eliminate redundant gate runs, auth-fail review loops, and false guard blocks ([#152](https://github.com/djtorel/weftwork/issues/152)) ([3f83322](https://github.com/djtorel/weftwork/commit/3f833225e82d5e54a5f2b03bd04d6908550cc381))
+
 ## [0.6.0](https://github.com/djtorel/weftwork/compare/v0.5.0...v0.6.0) (2026-11-22)
 
 
