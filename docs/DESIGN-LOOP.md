@@ -212,6 +212,11 @@ design:
 | `reviewers` | Reviewer commands, read-only, at most 2 run at once | 1 to 5 | `review.reviewers` |
 | `panel` | How many reviewers must answer a round; the next in the list stands in for one that fails (`docs/REVIEW.md` § The panel) | 1 to 5 | 2 |
 
+The optional user setting `reviewer_models` excludes the orchestrating
+model from routine panels, even with only two reviewers. To include both
+in that case, set `design.panel: 2` explicitly. See [the reviewer
+settings](REVIEW.md#excluding-the-orchestrating-model).
+
 With no `design.reviewers`, a round uses the review's reviewers: by
 default Gemini Neon, Codex and Claude Opus. Unlike a code review, which
 asks one of them by default, a design round asks for 2: the first two in

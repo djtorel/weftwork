@@ -81,6 +81,50 @@ do (web search). To change the model, the effort or the order, set
 `review.reviewers` (and `design.reviewers` for the design loop only);
 `agy models` lists the Antigravity models.
 
+## Excluding the orchestrating model
+
+To keep the model leading a task off routine review and design panels, set
+`reviewer_models` at the top level of your **user** config. Each key is
+the first word of a reviewer command. Its value is one alphanumeric word
+in the orchestrating model's name, matched case-insensitively at word
+boundaries such as hyphens. Match the commands you actually run.
+
+```yaml
+---
+reviewer_models:
+  codex: astra
+  agy: neon
+  claude: opus
+```
+
+With `review.reviewers` ordered Codex Astra, Gemini Neon, Claude Opus,
+the first round tries these reviewers in order.
+
+| Orchestrator | First | Fallback |
+| --- | --- | --- |
+| Astra | Neon | Opus |
+| Neon | Astra | Opus |
+| Opus | Astra | Neon |
+| Another model or unknown | Astra | Neon, then Opus |
+
+Weftwork reads `WEFTWORK_ORCHESTRATOR_MODEL` first. T3 Code sessions
+can supply the current model automatically through the read-only
+`t3 thread configure <thread> --json` query. Outside T3 it checks
+`CODEX_MODEL`, `CLAUDE_CODE_MODEL`, `ANTHROPIC_MODEL` and `GEMINI_MODEL` in order.
+For hosts that do not expose a model, set the variable on the command,
+for example `WEFTWORK_ORCHESTRATOR_MODEL=opus weftwork review`.
+An unavailable T3 query leaves the order unchanged.
+
+Sensitive changes, including path matches, and explicit full panels keep
+all configured reviewers, including the orchestrating model. This also
+applies when a request or a setting specifies a numeric panel covering
+the whole list of two or more reviewers. The default design panel of two
+does not count as an explicit request.
+The filter runs after project overrides and before retries and rest handling.
+A later round still prioritizes eligible reviewers who answered last time.
+An empty eligible list stops the command with exit 2. Without this setting,
+the full configured list remains eligible.
+
 ## The panel
 
 A round asks the reviewers in the list's order until `panel` of them have

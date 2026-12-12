@@ -740,3 +740,35 @@ test('when all before and after screenshots are identical, WEFTWORK_IMAGES is un
   assert.equal(readFileSync(join(dir, 'images'), 'utf8'), 'unset');
   assert.match(readFileSync(join(dir, 'brief'), 'utf8'), /unchanged: all 1 screenshot identical between before and after/);
 });
+
+test('independent review skips the author on fallback and retry, but keeps everyone for full or sensitive panels', () => {
+  const dir = makeTempDir();
+  mkdirSync(join(dir, 'weftwork'));
+  writeFileSync(join(dir, 'weftwork', 'config.yaml'), 'reviewer_models: {codex: astra, agy: neon, claude: opus}\n');
+  for (const name of ['codex', 'agy', 'claude']) {
+    writeFileSync(join(dir, name), `#!/bin/sh
+echo ${name} >> ${dir}/calls
+[ "$FAIL" != "${name}" ] || exit 7
+echo "VERDICT: APPROVE"
+`, { mode: 0o755 });
+  }
+  const env = { XDG_CONFIG_HOME: dir, PATH: `${dir}:${process.env['PATH']}`, WEFTWORK_ORCHESTRATOR_MODEL: 'neon' };
+  const repo = readyRepo(reviewers('codex', 'agy', 'claude'));
+  const calls = join(dir, 'calls');
+  const first = review(repo, {}, { ...env, FAIL: 'codex' });
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(readFileSync(calls, 'utf8'), 'codex\nclaude\n');
+  writeFileSync(calls, '');
+  const retry = review(repo, {}, { ...env, WEFTWORK_ORCHESTRATOR_MODEL: 'opus' });
+  assert.equal(retry.status, 0, retry.stderr);
+  assert.equal(readFileSync(calls, 'utf8'), 'codex\n');
+  for (const extra of [{ sensitive: true }, { panel: 'all' }, { panel: 3 }, {}]) {
+    writeFileSync(calls, '');
+    const paths = Object.keys(extra).length === 0 ? "  sensitive_paths: ['weftwork.yaml']\n" : '';
+    const full = readyRepo(reviewers('codex', 'agy', 'claude') + paths);
+    const next = review(full, extra, { ...env, WEFTWORK_ORCHESTRATOR_MODEL: 'opus' });
+    assert.equal(next.status, 0, next.stderr);
+    assert.match(next.stdout, /^panel: 3 of 3 reviewers/m);
+    assert.deepEqual(readFileSync(calls, 'utf8').trim().split('\n').sort(), ['agy', 'claude', 'codex']);
+  }
+});
