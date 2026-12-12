@@ -4,6 +4,7 @@
 // (docs/REVIEW.md). The repository file wins over the user file key by key; a
 // file that cannot be used is an error that names the file and the key, never
 // a silent fall back to the defaults.
+import { independentReviewers, coversPanel } from './reviewer-models.ts';
 import type { Failure } from '../shared/errors.ts';
 import { isInteger } from '../shared/json.ts';
 import { clip, isMapping, readSettingFile, repoSettingPath, userSettingPath, yamlData, type SettingFile } from '../engine/budget.ts';
@@ -118,10 +119,23 @@ export function resolveReview(files: { user: SettingFile | null; repo: SettingFi
 
 /** The review setting for the repository that holds `cwd`, read under the
  * budget's file rules (the repository file may not be a symlink). */
-export async function loadReview(cwd: string, env: NodeJS.ProcessEnv): Promise<ReviewSettingResult> {
+export async function loadReview(cwd: string, env: NodeJS.ProcessEnv): Promise<{ ok: true; review: ReviewSetting; user: SettingFile | null; repo: SettingFile | null } | Failure> {
   const user = readSettingFile(userSettingPath(env), true);
   if (!user.ok) return user;
   const repo = readSettingFile(await repoSettingPath(cwd), false);
   if (!repo.ok) return repo;
-  return resolveReview({ user: user.file, repo: repo.file });
+  const result = resolveReview({ user: user.file, repo: repo.file });
+  return result.ok ? { ...result, user: user.file, repo: repo.file } : result;
+}
+
+/** Wait for the diff before filtering. A sensitive path needs everyone
+ * even when the caller did not ask for a full panel. */
+export async function reviewForRound(
+  loaded: { review: ReviewSetting; user: SettingFile | null }, env: NodeJS.ProcessEnv,
+  sensitive = false, asked?: number | 'all',
+): Promise<ReviewSettingResult> {
+  const { review, user } = loaded;
+  const full = sensitive || asked === 'all' || coversPanel(review.reviewers, Math.max(asked ?? 0, review.panel));
+  const selected = await independentReviewers(review, user, env, full);
+  return selected.ok ? { ok: true, review: selected.setting } : selected;
 }

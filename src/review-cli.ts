@@ -16,7 +16,7 @@ import { readJsonObject, terminalSafe } from './shared/cli-io.ts';
 import { appendReview, ledgerPath, ledgerReadCap, readLedgerTail, weftworkDir } from './engine/ledger.ts';
 import { prProof } from './proof/pr-proof.ts';
 import type { RoundVerdict } from './review/review-ledger.ts';
-import { loadReview } from './review/review-setting.ts';
+import { loadReview, reviewForRound } from './review/review-setting.ts';
 import { groundResults, roundScope, ruleFiles, writeChangeDiff } from './review/review-scope.ts';
 import { auditPrompt, diffReport, exhaustedReport, laterRoundPrompt, newOnUnchanged, panelOrder, reviewPrompt, roundCeiling, roundPanel, roundReport, roundsDone, roundsOn, roundVerdict, runReviewers, runsOf, shortPanel, storedFindings, timeLine } from './review/review.ts';
 import { withRest } from './review/reviewer-rest.ts';
@@ -50,8 +50,8 @@ async function main(): Promise<void> {
   const cwd = process.cwd();
   const tree = await fingerprintTree(cwd);
   if (!tree.ok) return fail(`no git working tree: ${tree.error}`);
-  const setting = await loadReview(cwd, process.env);
-  if (!setting.ok) return fail(setting.error);
+  const loaded = await loadReview(cwd, process.env);
+  if (!loaded.ok) return fail(loaded.error);
   const ui = await loadUi(cwd, process.env);
   if (!ui.ok) return fail(ui.error);
   const path = await ledgerPath(cwd);
@@ -68,11 +68,14 @@ async function main(): Promise<void> {
   const weftwork = await weftworkDir(cwd);
   if (weftwork === null) return fail('no git dir for the review scratch files');
   const last = rounds.at(-1);
-  const scoped = await roundScope({ cwd, scratch: weftwork, base, sensitivePaths: setting.review.sensitivePaths, last });
+  const scoped = await roundScope({ cwd, scratch: weftwork, base, sensitivePaths: loaded.review.sensitivePaths, last });
   if (!scoped.ok) return fail(scoped.error);
   const scope = scoped.scope;
-  const maxRounds = roundCeiling(setting.review, sensitive || scope.sensitiveBy !== null);
+  const isSensitive = sensitive || scope.sensitiveBy !== null;
+  const maxRounds = roundCeiling(loaded.review, isSensitive);
   if (roundsDone(rounds) >= maxRounds) return answer(exhaustedReport(rounds, maxRounds), 5);
+  const setting = await reviewForRound(loaded, process.env, isSensitive, asked);
+  if (!setting.ok) return fail(setting.error);
   const shots = await uiCheck(cwd, weftwork, ui.ui, base, branch.branch, tree.fingerprint);
   if (shots.kind === 'error') return fail(shots.error);
   if (shots.kind === 'missing') return answer(`weftwork review: not run\nwhy: ${terminalSafe(shots.why)}\nnext: ${shots.next ?? `echo '{"phase":"after"}' | node src/ui-cli.ts`}\n`, 4);
@@ -105,12 +108,12 @@ async function main(): Promise<void> {
       env['WEFTWORK_IMAGES_DIR'] = join(copies, 'ui');
     }
   }
-  const parts = [brief.replace(/\n*$/, ''), auditPrompt({ sensitive: sensitive || scope.sensitiveBy !== null, ruleFiles: await ruleFiles(scope.root) })];
+  const parts = [brief.replace(/\n*$/, ''), auditPrompt({ sensitive: isSensitive, ruleFiles: await ruleFiles(scope.root) })];
   if (diff !== null && scope.base !== null) parts.push(`The change from the base ${scope.base} to the working tree under review, untracked files included, is the git diff in ${diff.path}. Read it there if you cannot run git.`);
   if (ready !== null) parts.push(uiPrompt(copies ?? weftwork, ready, design));
   if (later !== null) parts.push(laterRoundPrompt(round, later.changed, later.open));
   const prompt = parts.join('\n\n');
-  const panel = roundPanel(setting.review, { asked: asked as number | 'all' | undefined, sensitive: sensitive || scope.sensitiveBy !== null });
+  const panel = roundPanel(setting.review, { asked, sensitive: isSensitive });
   const order = panelOrder(setting.review.reviewers, last?.answered);
   // A resting reviewer (out of usage, auth failed, or hung in an earlier round) is not asked (reviewer-rest.ts).
   const rested = await withRest(process.env, order, (ask) => runReviewers(ask, panel.size, setting.review, cwd, reviewPrompt(prompt), env)).finally(() => (copies === null ? undefined : removeImages(copies)));

@@ -8,7 +8,8 @@
 // one.
 import type { Failure } from '../shared/errors.ts';
 import { isInteger } from '../shared/json.ts';
-import { clip, isMapping, readSettingFile, repoSettingPath, userSettingPath, yamlData, type SettingFile } from '../engine/budget.ts';
+import { clip, isMapping, yamlData, type SettingFile } from '../engine/budget.ts';
+import { independentReviewers, coversPanel } from '../review/reviewer-models.ts';
 import { loadReview, type ReviewSetting } from '../review/review-setting.ts';
 
 export type DesignSetting = { reviewers: string[]; panel: number; maxRounds: number; pass: number; stallAfter: number; timeoutSeconds: number; slowSeconds: number; maxImages: number };
@@ -62,24 +63,26 @@ function readDesignKeys(file: SettingFile): { ok: true; set: Partial<DesignSetti
 }
 
 /** The design setting from the two files, over the review's reviewers and times. */
-export function resolveDesign(files: { user: SettingFile | null; repo: SettingFile | null }, review: Pick<ReviewSetting, 'reviewers' | 'timeoutSeconds' | 'slowSeconds'>): DesignSettingResult {
+export function resolveDesign(files: { user: SettingFile | null; repo: SettingFile | null }, review: Pick<ReviewSetting, 'reviewers' | 'timeoutSeconds' | 'slowSeconds'>): { ok: true; design: DesignSetting; panelSet: boolean } | Failure {
   const design: DesignSetting = { reviewers: [...review.reviewers], panel: 2, maxRounds: 5, pass: 4, stallAfter: 2, timeoutSeconds: review.timeoutSeconds, slowSeconds: review.slowSeconds, maxImages: 50 };
+  let panelSet = false;
   for (const file of [files.user, files.repo]) {
     if (file === null) continue;
     const read = readDesignKeys(file);
     if (!read.ok) return read;
+    panelSet ||= read.set.panel !== undefined;
     Object.assign(design, read.set);
   }
-  return { ok: true, design };
+  return { ok: true, design, panelSet };
 }
 
 /** The design setting for the repository that holds `cwd`. */
 export async function loadDesign(cwd: string, env: NodeJS.ProcessEnv): Promise<DesignSettingResult> {
-  const review = await loadReview(cwd, env);
-  if (!review.ok) return review;
-  const user = readSettingFile(userSettingPath(env), true);
-  if (!user.ok) return user;
-  const repo = readSettingFile(await repoSettingPath(cwd), false);
-  if (!repo.ok) return repo;
-  return resolveDesign({ user: user.file, repo: repo.file }, review.review);
+  const loaded = await loadReview(cwd, env);
+  if (!loaded.ok) return loaded;
+  const result = resolveDesign(loaded, loaded.review);
+  if (!result.ok) return result;
+  const full = result.panelSet && coversPanel(result.design.reviewers, result.design.panel);
+  const selected = await independentReviewers(result.design, loaded.user, env, full);
+  return selected.ok ? { ok: true, design: selected.setting } : selected;
 }
