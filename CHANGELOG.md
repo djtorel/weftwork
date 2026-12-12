@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/djtorel/weftwork/compare/v0.7.0...v0.8.0) (2026-12-12)
+
+
+### Features
+
+* **review:** skip the orchestrating model on routine panels ([#154](https://github.com/djtorel/weftwork/issues/154)) ([025db9f](https://github.com/djtorel/weftwork/commit/025db9f8662dde93b111a36ad429cf54ec143dc1))
+
 ## [0.7.0](https://github.com/djtorel/weftwork/compare/v0.6.0...v0.7.0) (2026-12-05)
 
 
