@@ -107,8 +107,9 @@ yamllint . && bash tools/check-briefs.sh && npm run typecheck && npm test
 ## Hooks
 
 This repository runs under its own engine. `.claude/settings.json` registers
-the Stop hook, which runs the Preflight through the done gate at every stop,
-and the guard (`docs/GUARD.md`). Both name the engine as
+the Stop hook, which runs the Preflight through the done gate at every stop
+when `stop_gate` in `weftwork.yaml` is `full` (it is off by default;
+`docs/BUDGET.md` § The Stop gate), and the guard (`docs/GUARD.md`). Both name the engine as
 `$CLAUDE_PROJECT_DIR/src/`, so each worktree runs its own copy. They need
 `node_modules`: in a new worktree, run `bash tools/setup.sh` first. Until
 then both hooks crash, and Claude Code lets every call and every stop

@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { isRecord } from '../shared/json.ts';
 import { lastCallPath, readLastCall } from './last-call.ts';
 import { stopHookCommand, weftworkOnPath } from './claude-install.ts';
+import { gateOnConfigHome } from './hook-cli-test-helpers.ts';
 import { cleanupTempDirs, makeTempDir, makeTestRepo, readRepoLedger } from '../test-support/test-helpers.ts';
 
 after(cleanupTempDirs);
@@ -22,8 +23,9 @@ const cliPath = join(import.meta.dirname, '..', 'claude-hook-cli.ts');
  * command runs. */
 function runHook(input: string, args: string[], project: string | null, configDir = makeTempDir()) {
   // An empty XDG_CONFIG_HOME and CLAUDE_CONFIG_DIR: never the real user budget
-  // file (e09s01, R6), nor the real Claude Code user settings.
-  const env: NodeJS.ProcessEnv = { ...process.env, XDG_CONFIG_HOME: makeTempDir(), CLAUDE_CONFIG_DIR: configDir };
+  // file (e09s01, R6), nor the real Claude Code user settings. The user file
+  // there turns the Stop gate on, which is off by default.
+  const env: NodeJS.ProcessEnv = { ...process.env, XDG_CONFIG_HOME: gateOnConfigHome(), CLAUDE_CONFIG_DIR: configDir };
   delete env.CLAUDE_PROJECT_DIR;
   if (project !== null) {
     env.CLAUDE_PROJECT_DIR = project;

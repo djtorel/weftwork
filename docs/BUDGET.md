@@ -212,6 +212,43 @@ is `failed`, not a new state, and it writes no state line.
 - At the ceiling the answer is `exhausted`, as before. The engine does not
   check that the agent wrote the handoff.
 
+## The Stop gate
+
+<!-- story: stop-gate -->
+
+The top-level `stop_gate` key says what the Claude Code Stop hook runs
+when an agent stops. It is read from the same two files, and the
+repository file wins over the user file.
+
+| Value | At each stop |
+| --- | --- |
+| `off` (the default) | Nothing. The stop goes ahead without a message. |
+| `full` | The command in the hook entry, usually the whole Preflight. |
+| `fast: '<command>'` | That command, through the same done gate, in place of the entry's. |
+
+```yaml
+---
+stop_gate:
+  fast: 'scripts/preflight.sh --fast'
+```
+
+Before 0.9.0 the hook always ran the entry's command, at every stop of
+every agent: a read-only reviewer, an orchestrator that only sent
+messages, and an author who had just run the same check. On a large
+project with many agents that ran the full suite many times per pull
+request and overloaded the machine. The full check still runs before the
+pull request, where it counts: the `all-ready` skill runs Preflight
+through the engine, and the PR proof (`docs/PR-PROOF.md`) says draft
+unless that pass is on the exact tree.
+
+To keep the old behaviour, set `stop_gate: full`. To turn it on for every
+project, set it in the user file. The guard keeps both files out of the
+agent's reach, so an agent cannot change what checks it. A value that is
+not one of the three is an unusable file, as above: the hook runs nothing
+and lets the stop go ahead as not done, with the error. An off gate still
+writes the call record, so the live check (`docs/GUARD.md`) still sees the
+hook run.
+
 ## The Stop hook's time limit
 
 The Claude Code Stop hook runs the declared command for at most
@@ -320,7 +357,7 @@ session runs, so the last turn can be missing from the count.
 
 ### A reused pass
 
-The Stop hook runs at every stop. When the tree has not changed since the
+With `stop_gate` set to `full` or `fast`, the Stop hook runs at every stop. When the tree has not changed since the
 last pass of the declared command, it does not run the command again. It
 allows the stop and says `reused the pass of <time> on this tree`. All of
 these must be true:

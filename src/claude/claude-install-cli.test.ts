@@ -23,6 +23,7 @@ import { envHookEntry } from './claude-env-install.ts';
 import { stopHookCommand, weftworkOnPath } from './claude-install.ts';
 import { isRecord } from '../shared/json.ts';
 import { missingPrefix } from '../install/launcher.ts';
+import { gateOnConfigHome } from './hook-cli-test-helpers.ts';
 import { cleanupTempDirs, makeTempDir, makeTestRepo } from '../test-support/test-helpers.ts';
 import { hostTimeoutFor } from './claude-hook.ts';
 import { defaultStopHookSeconds } from '../engine/budget.ts';
@@ -100,8 +101,8 @@ test('AC-e07s03-07 the written entry runs the real adapter and blocks a failing 
     cwd: repo,
     input: '{}',
     encoding: 'utf8',
-    // An empty XDG_CONFIG_HOME: never the real user budget file (e09s01, R6).
-    env: { ...process.env, PATH: pathWithWeftwork(), CLAUDE_PROJECT_DIR: repo, XDG_CONFIG_HOME: makeTempDir() },
+    // Never the real user budget file (e09s01, R6); this one turns the gate on.
+    env: { ...process.env, PATH: pathWithWeftwork(), CLAUDE_PROJECT_DIR: repo, XDG_CONFIG_HOME: gateOnConfigHome() },
     timeout: 30000,
   });
   assert.equal(run.status, 2, run.stderr);

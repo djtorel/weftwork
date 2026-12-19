@@ -18,6 +18,8 @@ import { isGitRoot, readSettings, userSettingsPath } from './claude/claude-setti
 import { isMissing, messageOf } from './shared/errors.ts';
 import { lastCallPath, readLastCall, type LastCallRead } from './claude/last-call.ts';
 import { stopHookSecondsIn } from './engine/budget.ts';
+import { loadStopGate } from './claude/stop-gate-setting.ts';
+import { terminalSafe } from './shared/cli-io.ts';
 import { behind, planUpdate } from './setup/update.ts';
 
 const usage = 'usage: weftwork claude-live (no arguments; run it in the project root)';
@@ -129,9 +131,21 @@ function skillsNote(dir: string): string[] {
   return count === 0 ? [] : [`The skills in .claude/skills are behind this weftwork (${count} change${count === 1 ? '' : 's'}): run weftwork update.`];
 }
 
-function print(report: LiveReport, guard: GuardReport, dir: string): void {
-  const notes = [...report.notes, ...skillsNote(dir)].map((note) => `- ${note}\n`).join('');
-  const warnings = report.warnings.map((warning) => `Warning: ${warning}\n`).join('');
+/** A note on what the Stop hook runs at a stop (stop_gate), so a live hook
+ * that runs nothing is not read as one that checks. A setting the hook cannot
+ * use is a warning: every stop then goes ahead as not done. */
+async function gateNote(dir: string): Promise<{ notes: string[]; warnings: string[] }> {
+  const read = await loadStopGate(dir, process.env);
+  if (!read.ok) return { notes: [], warnings: [`stop_gate cannot be used, so every stop runs nothing: ${terminalSafe(read.error)}`] };
+  const { gate } = read;
+  if (gate.mode === 'off') return { notes: ['The Stop gate is off (stop_gate): the hook runs no check at a stop.'], warnings: [] };
+  const what = gate.mode === 'full' ? "the hook entry's command" : `the fast command: ${terminalSafe(gate.command)}`;
+  return { notes: [`The Stop gate is ${gate.mode} (stop_gate): each stop runs ${what}.`], warnings: [] };
+}
+
+function print(report: LiveReport, guard: GuardReport, dir: string, gate: { notes: string[]; warnings: string[] }): void {
+  const notes = [...gate.notes, ...report.notes, ...skillsNote(dir)].map((note) => `- ${note}\n`).join('');
+  const warnings = [...report.warnings, ...gate.warnings].map((warning) => `Warning: ${warning}\n`).join('');
   const lines = `weftwork live check: ${labels[report.answer]}\n${report.reason}\n${warnings}\n`;
   const next = report.next === null ? '' : nextStep[report.next];
   const guardLines = `\nguard: ${guardLabels[guard.answer]}\n${guard.reason}\n${guard.next === null ? '' : guardNext[guard.next]}`;
@@ -149,7 +163,7 @@ async function main(args: string[]): Promise<number> {
     return 1;
   }
   const [report, guard] = await reportFor(dir);
-  print(report, guard, dir);
+  print(report, guard, dir, await gateNote(dir));
   return report.answer === 'live' && (guard.answer === 'ran' || guard.answer === 'not-seen') ? 0 : 1;
 }
 
