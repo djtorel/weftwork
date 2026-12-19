@@ -19,12 +19,22 @@ export type CliResult = {
   timedOut: boolean;
 };
 
+/** A user setting folder whose config.yaml turns the Stop gate on. */
+export function gateOnConfigHome(extra = ''): string {
+  const home = makeTempDir();
+  mkdirSync(join(home, 'weftwork'));
+  writeFileSync(join(home, 'weftwork', 'config.yaml'), `stop_gate: full\n${extra}`);
+  return home;
+}
+
 /** The CLI's environment: only `project` can say where the command runs, and
  * XDG_CONFIG_HOME and CLAUDE_CONFIG_DIR are empty directories, so neither the
  * real user budget file (e09s01, spec R6) nor the real Claude Code user
- * settings, whose Stop entry timeout the hook reads, are read. */
+ * settings, whose Stop entry timeout the hook reads, are read. The user file
+ * there turns the Stop gate on (`stop_gate: full`), since it is off by
+ * default and these tests check what a run answers. */
 export function cliEnv(project: string | null): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env, XDG_CONFIG_HOME: makeTempDir(), CLAUDE_CONFIG_DIR: makeTempDir() };
+  const env: NodeJS.ProcessEnv = { ...process.env, XDG_CONFIG_HOME: gateOnConfigHome(), CLAUDE_CONFIG_DIR: makeTempDir() };
   delete env.CLAUDE_PROJECT_DIR;
   if (project !== null) {
     env.CLAUDE_PROJECT_DIR = project;

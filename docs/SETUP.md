@@ -103,7 +103,9 @@ joins the fast lint, typecheck and test commands that passed, keeping heavy
 `--release` builds and full browser E2E/visual matrices (Playwright, Cypress)
 out of the fast local Preflight so they run in CI instead; any excluded heavy
 command is noted in the plan. With none, the letter says so and there is no
-Stop hook.
+Stop hook. The hook runs nothing until the owner sets `stop_gate` in
+`weftwork.yaml` or in the user file, where the repository file wins
+(`docs/BUDGET.md` § The Stop gate).
 
 ### Lean defaults for new projects
 

@@ -91,6 +91,15 @@ test('an entry with the old 660 s timeout is live, with a warning that names the
   assert.match(out.stdout, /Repair it here: weftwork claude-install -- 'true', or weftwork update --yes/);
 });
 
+test('the live check says what the Stop gate runs, and warns when stop_gate cannot be used', () => {
+  const off = run([checkCli], { cwd: makeTestRepo(), env: cleanEnv() });
+  assert.match(off.stdout, /^- The Stop gate is off \(stop_gate\): the hook runs no check at a stop\.$/m);
+  const fast = run([checkCli], { cwd: makeTestRepo({ 'weftwork.yaml': "stop_gate:\n  fast: 'npm run lint'\n" }), env: cleanEnv() });
+  assert.match(fast.stdout, /^- The Stop gate is fast \(stop_gate\): each stop runs the fast command: npm run lint\.$/m);
+  const bad = run([checkCli], { cwd: makeTestRepo({ 'weftwork.yaml': 'stop_gate: maybe\n' }), env: cleanEnv() });
+  assert.match(bad.stdout, /^Warning: stop_gate cannot be used, so every stop runs nothing: .*stop_gate must be/m);
+});
+
 test('the live check notes skills behind this weftwork, and says nothing of skills that are up to date', () => {
   const texts = skillTexts(join(import.meta.dirname, '..', '..'));
   assert.ok(texts.ok);

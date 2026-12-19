@@ -14,8 +14,9 @@ Prose instructions alone do not hold an unattended agent to that, so the
 engine enforces the parts that matter:
 
 - **"Done" is a command the engine ran and watched pass.** The agent cannot
-  say it is done; the Stop hook runs your project's checks and blocks the
-  stop until they pass.
+  say it is done; the pull request is a draft until your project's checks
+  passed on its exact tree. The Stop hook can also run them, or a faster
+  check, at every stop (`stop_gate` in `docs/BUDGET.md`; off by default).
 - **The loop has counted ceilings.** Runs, failures and review rounds are
   counted in a ledger, and a guard stops the agent from raising its own
   limits or turning off its hooks.

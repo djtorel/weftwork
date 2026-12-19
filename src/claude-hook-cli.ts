@@ -58,6 +58,7 @@ import {
   type HookOutput,
 } from './claude/claude-hook.ts';
 import { applyBudget } from './engine/budget.ts';
+import { loadStopGate } from './claude/stop-gate-setting.ts';
 import { entryTimeout, type SettingsText } from './claude/claude-hook-timeout.ts';
 import { userSettingsPath } from './claude/claude-settings-file.ts';
 import { readRegularFile } from './shared/regular-file.ts';
@@ -177,10 +178,21 @@ async function run(args: string[]): Promise<HookOutput> {
   if (!input.ok) {
     return input.output;
   }
+  // The owner's stop_gate says what a stop runs: nothing (off, the default),
+  // a fast command, or the entry's own command (full). After recordCall, so
+  // an off gate still counts as a call for the live check.
+  const gate = await loadStopGate(dir.dir, process.env);
+  if (!gate.ok) {
+    return settingUnusable(terminalSafe(gate.error));
+  }
+  if (gate.gate.mode === 'off') {
+    return { exitCode: 0, stdout: '', stderr: '' };
+  }
+  const gated = gate.gate.mode === 'fast' ? { ...request.request, command: gate.gate.command } : request.request;
   // The budget setting files set the limits (e09s01). After recordCall, so a
   // bad file still counts as a call for the live check. A bad file runs
   // nothing and allows the stop as not done: only the owner can fix it.
-  const budgeted = await applyBudget(request.request, process.env);
+  const budgeted = await applyBudget(gated, process.env);
   if (!budgeted.ok) {
     // The error holds text from the file the agent can write (security
     // review F2, CWE-150).

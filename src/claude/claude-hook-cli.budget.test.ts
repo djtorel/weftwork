@@ -36,7 +36,7 @@ test('weftwork.yaml with maxFailures 2 makes the second failure exhausted, which
 test('the user file under XDG_CONFIG_HOME is applied to a hook run', () => {
   const home = makeTempDir();
   mkdirSync(join(home, 'weftwork'));
-  writeFileSync(join(home, 'weftwork', 'config.yaml'), 'budget:\n  max_failures: 1\n');
+  writeFileSync(join(home, 'weftwork', 'config.yaml'), 'stop_gate: full\nbudget:\n  max_failures: 1\n');
   const repo = makeTestRepo();
   const first = runHook(repo, 'false', { ...cliEnv(repo), XDG_CONFIG_HOME: home });
   assert.equal(first.status, 0);
