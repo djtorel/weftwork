@@ -25,7 +25,7 @@ import { lstatSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, matchesGlob, resolve, sep } from 'node:path';
 import { userSettingPath } from '../engine/budget.ts';
 import { userSettingsPath } from '../claude/claude-settings-file.ts';
-import { isReadOnlyBash, protectedExtensionWord } from './guard-bash.ts';
+import { isReadOnlyBash, protectedExtensionWord, weftworkHelpProgram } from './guard-bash.ts';
 import { pushToMain, type PushContext } from './guard-push.ts';
 import { isRecord } from '../shared/json.ts';
 
@@ -312,6 +312,7 @@ function checkBash(command: unknown, cwd: unknown, guard: GuardPaths, worktree: 
   const push = worktree === null ? null : pushToMain(command, worktree.branch, pushContext(worktree, cwd));
   const step = "a push to main, master or the remote's default branch is the owner's step";
   if (push !== null) return blocked('Bash', 'git push', `${push}, and ${step}. ${askOwner}`);
+  if (isWeftworkHelp(command, guard)) return { block: false };
   const readOnly = isReadOnlyBash(command);
   let text = guard.allowedText.reduce((rest, allowed) => rest.replace(wholeToken(allowed), ''), command);
   const ro = readOnly ? readOnlyTargets(guard) : null;
@@ -326,6 +327,32 @@ function checkBash(command: unknown, cwd: unknown, guard: GuardPaths, worktree: 
   return needle === undefined
     ? { block: false }
     : blocked('Bash', needle, `the command names ${needle}, which is protected: ${ownerOnly} ${byText}`);
+}
+
+/** The protected-paths entries that a path to weftwork itself may cross: the
+ * clone's own install is under `.git/`, a dev dependency's under
+ * `node_modules/`. */
+const installPatterns = new Set(['.git/', 'node_modules/.bin/weftwork', 'node_modules/weftwork/']);
+
+/** The needles that a path to weftwork itself may hold: the install CLI's
+ * name, and the engine folder on the way to the clone's own install. */
+function installNeedles(guard: GuardPaths): Set<string> {
+  return new Set(['claude-install-cli', '.git/weftwork', ...guard.dirs]);
+}
+
+/** True when `command` is only a help or version call of weftwork
+ * (`weftworkHelpProgram`) and the path it runs weftwork from names nothing
+ * protected but the way to weftwork: no other needle, and no entry of the
+ * protected-paths list (credentials, host hooks, the owner's) but the
+ * install folders. */
+function isWeftworkHelp(command: string, guard: GuardPaths): boolean {
+  const program = weftworkHelpProgram(command);
+  if (program === null) return false;
+  const allowedNeedles = installNeedles(guard);
+  if (guard.needles.some((needle) => !allowedNeedles.has(needle) && command.includes(needle))) return false;
+  const roots = [guard.root, canonical(guard.root)];
+  const others = guard.patterns.filter(({ pattern }) => !installPatterns.has(pattern) && !extensionOnlyPatterns.has(pattern));
+  return !hitsPattern(namesFrom(program, roots.find((root) => isInside(program, root)) ?? null), others) && protectedExtensionWord(command) === undefined;
 }
 
 /** The first path-like word of `command` on the protected-paths list (excluding

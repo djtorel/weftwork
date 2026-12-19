@@ -183,10 +183,24 @@ only when the Stop hook is live and the guard is not `not registered` or
   `decisions.jsonl`, `override.json`, `last-call.json`,
   `claude-install-cli`. The install command is on the list because it rewrites the hook entries.
   Clearly read-only commands (`git status`, `git diff`, `git log`, `git show`,
-  `rg`, `grep`, `ls`, `wc`, `head`, `tail`, with no redirections, shell
-  expansions, mutation options or chaining into non-read-only commands) are
+  `rg`, `grep`, `ls`, `wc`, `head`, `tail`, `cat`, `stat`, `jq`, `diff`;
+  `less` with no option and no `+` command; `file` without `-C`; and
+  `sed -n` with one print of a line or a range, such as `sed -n 1,40p`, and
+  no other option, since another sed script can write a file with `w` or run
+  one with `e`; with no redirections, shell expansions, mutation options or
+  chaining into non-read-only commands) are
   allowed when they only mention `weftwork.yaml`, `.git/weftwork` or
-  `decisions.jsonl`.
+  `decisions.jsonl`. They stay blocked for every other name above and for
+  the protected-paths list, so `cat .env` and `cat .git/weftwork/ledger.jsonl`
+  are blocked.
+  A help or version call of weftwork is allowed by whichever path runs it:
+  `weftwork --help`, `--version`, `help`, `version` or `path`, and
+  `weftwork <command> --help`, also as `node_modules/.bin/weftwork`, the
+  clone's own install under `.git/weftwork/engine/node_modules/.bin/`, or
+  `node src/<command>-cli.ts --help` (`-h` too). It is one command with no
+  other argument, no expansion and no `..`, and its path names no other
+  protected name: the path to weftwork is not a mention of it. Every other
+  call of `claude-install-cli`, such as `-- '<command>'`, stays blocked.
   The command is also blocked when one of its path-like words (split at
   spaces, quotes, `;`, `|`, `&`, `(`, `)`, `<`, `>`, `=` and `$`) is on the
   protected-paths list. For `*.key`, `*.pem` and `*.p12`, Bash matching uses

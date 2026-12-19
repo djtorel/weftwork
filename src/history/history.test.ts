@@ -104,7 +104,7 @@ test('a design round is read from the loop record with only its right fields', (
   for (const bad of [null, 'round', { outcome: 'pass' }, { at: 5, outcome: 'pass' }]) assert.equal(toDesignRound(bad), null);
 });
 
-test('the report says where the time went, as medians of the tasks that recorded it, and how each reviewer did', () => {
+test('the report says where the time went, as the median task and the total of the tasks that recorded it, and how each reviewer did', () => {
   const time = (branch: string, task: number, gate: number, repeat: number, review: number, design: number): TaskRecord =>
     record(branch, '2026-11-20T00:00:00.000Z', {
       history: 2, reviewerFailedRounds: 0, taskSeconds: task, gateSeconds: gate, repeatRuns: repeat === 0 ? 0 : 2, repeatSeconds: repeat,
@@ -112,17 +112,23 @@ test('the report says where the time went, as medians of the tasks that recorded
     });
   const records = [time('a', 3000, 600, 120, 300, 0), time('b', 6000, 900, 300, 480, 1200), time('c', 9000, 300, 0, 600, 600), record('old', '2026-11-01T00:00:00.000Z')];
   const text = historyReport({ records, skipped: 0, minTasks: 3, improvements: [] });
-  assert.match(text, /^Time, the median of the 3 tasks that recorded it:$/m);
-  assert.match(text, /^- a task, from its branch to its record: 100 min$/m);
-  assert.match(text, /^- gate runs: 10 min, 2 min of it on a tree that had already passed$/m);
-  assert.match(text, /^- review rounds: 8 min$/m);
-  assert.match(text, /^- design rounds: 15 min, in the 2 tasks with a design loop$/m);
+  assert.match(text, /^Time in the 3 tasks that recorded it, as the median task and the total:$/m);
+  assert.match(text, /^- a task, from its branch to its record: median 100 min, total 5\.0 h$/m);
+  assert.match(text, /^- gate runs: median 10 min, total 30 min$/m);
+  assert.match(text, /^- gate runs on a tree that had already passed: median 2 min, total 7 min$/m);
+  assert.match(text, /^- review rounds: median 8 min, total 23 min$/m);
+  assert.match(text, /^- design rounds: median 15 min, total 30 min, in the 2 tasks with a design loop$/m);
   assert.match(text, /^Reviewers, in those tasks:$/m);
   assert.match(text, /^- agy: 6 runs, 3 answered, 400 s a run$/m);
+  // A median of 0 s can hide hours: many tasks with no repeat and a few with long ones.
+  const repeats = [...Array.from({ length: 9 }, (_, i) => time(`none${i}`, 600, 60, 0, 0, 0)), time('r1', 9000, 4000, 3600, 0, 0), time('r2', 90000, 70000, 61560, 0, 0)];
+  const hidden = historyReport({ records: repeats, skipped: 0, minTasks: 3, improvements: [] });
+  assert.match(hidden, /^- gate runs on a tree that had already passed: median 0 s, total 18\.1 h$/m);
   // A task whose runs were under half a second still counts: its record is version 2.
   const quick = historyReport({ records: [time('quick', 40, 0, 0, 0, 0)], skipped: 0, minTasks: 3, improvements: [] });
-  assert.match(quick, /^Time, the median of the 1 task that recorded it:$/m);
-  assert.match(quick, /^- gate runs: 0 s, 0 s of it on a tree that had already passed$/m);
+  assert.match(quick, /^Time in the 1 task that recorded it, as the median task and the total:$/m);
+  assert.match(quick, /^- gate runs: median 0 s, total 0 s$/m);
+  assert.match(quick, /^- gate runs on a tree that had already passed: median 0 s, total 0 s$/m);
   // With no task that recorded time, the report has no time section.
   assert.doesNotMatch(historyReport({ records: [record('old', '2026-11-01T00:00:00.000Z')], skipped: 0, minTasks: 3, improvements: [] }), /^Time/m);
 });

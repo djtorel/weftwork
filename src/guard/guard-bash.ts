@@ -5,9 +5,14 @@
 //    search patterns and inline scripts, while failing closed on malformed
 //    shell syntax and preserving real credential-file blocks.
 // 2. Recognizes clearly read-only commands (git status/diff/log/show, rg,
-//    grep, ls, wc, head, tail) with no redirections, expansions, mutation
-//    options, or chaining into non-read-only commands, so merely mentioning
-//    weftwork.yaml, .git/weftwork, or decisions.jsonl is not false-blocked.
+//    grep, ls, wc, head, tail, cat, stat, jq, diff, and less, file and
+//    sed -n <range>p in their safe forms) with no redirections, expansions,
+//    mutation options, or chaining into non-read-only commands, so merely
+//    mentioning weftwork.yaml, .git/weftwork, or decisions.jsonl is not
+//    false-blocked.
+// 3. Recognizes a pure help or version call of weftwork, so the path it runs
+//    weftwork from (src/claude-install-cli.ts, .git/weftwork/engine/...,
+//    node_modules/.bin/weftwork) is not taken for a mention.
 import { basename } from 'node:path';
 
 type ShellToken =
@@ -227,7 +232,25 @@ function tokenizeShell(text: string): ShellToken[] | null {
 
 const readOnlyGitSubs = new Set(['status', 'diff', 'log', 'show']);
 const readOnlyGitGlobalFlags = new Set(['--no-pager', '-P', '--no-optional-locks']);
-const readOnlyPlainCommands = new Set(['grep', 'ls', 'wc', 'head', 'tail']);
+// None of these has an option that writes a file or runs a program.
+const readOnlyPlainCommands = new Set(['grep', 'ls', 'wc', 'head', 'tail', 'cat', 'stat', 'jq', 'diff']);
+/** A sed script that only prints one line or one range: `5p`, `1,40p`, `10,$p`.
+ * Any other script could hold `w` (write a file) or `e` (run a command). */
+const sedPrintRange = /^(?:\d+|\$)(?:,(?:\d+|\$))?p$/;
+
+/** `sed -n <range>p <file>...` and nothing else: no `-i`, no `-e`, no `-f`. */
+function isSafeSedReadOnly(args: string[]): boolean {
+  const [flag, script, ...files] = args;
+  return flag === '-n' && script !== undefined && sedPrintRange.test(script) && files.every((file) => !file.startsWith('-'));
+}
+
+/** `less` with files only: an option can write a log file (`-o`, `-O`) or
+ * load key bindings, and a `+` argument runs a less command such as `!`. */
+const isSafeLessReadOnly = (args: string[]) => args.every((arg) => !arg.startsWith('-') && !arg.startsWith('+'));
+
+/** `file` without `-C`/`--compile`, which writes a compiled magic file. */
+const isSafeFileReadOnly = (args: string[]) =>
+  args.every((arg) => arg !== '--compile' && !(arg.startsWith('-') && !arg.startsWith('--') && arg.includes('C')));
 
 function isSafeGitReadOnly(args: string[]): boolean {
   let i = 0;
@@ -284,14 +307,18 @@ function isReadOnlySimpleCommand(words: string[]): boolean {
   const args = words.slice(1);
   if (first === 'git') return isSafeGitReadOnly(args);
   if (first === 'rg') return isSafeRgReadOnly(args);
+  if (first === 'sed') return isSafeSedReadOnly(args);
+  if (first === 'less') return isSafeLessReadOnly(args);
+  if (first === 'file') return isSafeFileReadOnly(args);
   return readOnlyPlainCommands.has(first);
 }
 
 /** True only when every simple command in `command` is one of the clearly
  * read-only commands (`git status`, `git diff`, `git log`, `git show`, `rg`,
- * `grep`, `ls`, `wc`, `head`, `tail`), with no redirections, shell expansions,
- * subshells, comments, env assignments, mutation options, or chaining into
- * non-read-only commands. Any doubt returns false. */
+ * `grep`, `ls`, `wc`, `head`, `tail`, `cat`, `stat`, `jq`, `diff`, and `less`,
+ * `file` and `sed -n <range>p` in their safe forms), with no redirections,
+ * shell expansions, subshells, comments, env assignments, mutation options,
+ * or chaining into non-read-only commands. Any doubt returns false. */
 export function isReadOnlyBash(command: string): boolean {
   const tokens = tokenizeShell(command);
   if (tokens === null || tokens.length === 0) return false;
@@ -318,7 +345,62 @@ export function isReadOnlyBash(command: string): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// 2. Plausible *.key / *.pem / *.p12 credential file matching in Bash
+// 2. Pure help and version calls of weftwork
+// ---------------------------------------------------------------------------
+
+const helpFlags = new Set(['--help', '-h']);
+/** What the `weftwork` command itself answers without running a command. */
+const launcherOwnArgs = new Set([...helpFlags, 'help', '--version', '-v', 'version', 'path']);
+const commandName = /^[a-z][a-z0-9-]*$/;
+const cliFile = /^(?:[a-z][a-z0-9-]*-)?cli\.[jt]s$/;
+
+const endsWith = (names: string[], tail: string[]) => tail.every((name, i) => names[names.length - tail.length + i] === name);
+
+/** True when every `.git` in `names` is only the way to the clone's own
+ * install, `.git/weftwork/engine/node_modules/` (launcher.ts). */
+const gitOnlyToEngine = (names: string[]) =>
+  names.every((name, i) => name !== '.git' || (names[i + 1] === 'weftwork' && names[i + 2] === 'engine' && names[i + 3] === 'node_modules'));
+
+/** The path of the weftwork program in `command` when the command is only a
+ * help or version call of it, else null. The forms: `<launcher> <own arg>` or
+ * `<launcher> <command> --help|-h`, where the launcher is `weftwork`, a
+ * `node_modules/.bin/weftwork`, or `node` with `bin/weftwork.js` or
+ * `src|dist/weftwork-cli.(ts|js)`; and `node src|dist/<name>-cli.(ts|js)
+ * --help|-h`. One simple command, no expansions, no `..`, and no `.git` but
+ * the clone's own install. It is the call `weftwork <command> --help` makes,
+ * which the text match never blocked: only the path to the program named a
+ * protected path. Each command file prints its usage or stops on its empty
+ * stdin; `claude-install-cli` installs only with `-- <command>`. */
+export function weftworkHelpProgram(command: string): string | null {
+  const tokens = tokenizeShell(command.trim());
+  if (tokens === null) return null;
+  const words: string[] = [];
+  for (const token of tokens) {
+    if (token.kind !== 'word' || token.hasExpansion || token.commandSubs.length > 0) return null;
+    words.push(token.value);
+  }
+  const viaNode = words[0] === 'node';
+  const program = viaNode ? words[1] : words[0];
+  if (program === undefined) return null;
+  const args = words.slice(viaNode ? 2 : 1);
+  const names = program.split('/').filter((name) => name !== '' && name !== '.');
+  if (names.includes('..') || !gitOnlyToEngine(names)) return null;
+  const file = names.at(-1) ?? '';
+  const launcher = viaNode
+    ? endsWith(names, ['bin', 'weftwork.js']) || (/^weftwork-cli\.[jt]s$/.test(file) && (endsWith(names, ['src', file]) || endsWith(names, ['dist', file])))
+    : program === 'weftwork' || endsWith(names, ['node_modules', '.bin', 'weftwork']);
+  if (launcher) {
+    const [first, second] = args;
+    if (args.length === 1 && first !== undefined && launcherOwnArgs.has(first)) return program;
+    if (args.length === 2 && first !== undefined && second !== undefined && commandName.test(first) && helpFlags.has(second)) return program;
+    return null;
+  }
+  const commandFile = viaNode && cliFile.test(file) && (endsWith(names, ['src', file]) || endsWith(names, ['dist', file]));
+  return commandFile && args.length === 1 && helpFlags.has(args[0] as string) ? program : null;
+}
+
+// ---------------------------------------------------------------------------
+// 3. Plausible *.key / *.pem / *.p12 credential file matching in Bash
 // ---------------------------------------------------------------------------
 
 const credentialExt = /^(.+)\.(key|pem|p12)$/;
