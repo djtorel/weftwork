@@ -101,7 +101,7 @@ test('a failure of the same command after the pass runs the command again', () =
   const repo = makeTestRepo();
   const { command, runs } = countingCommand();
   runHook(repo, command);
-  assert.equal(runEngineCli(repo, command, { FAIL: '1' }), 1, 'the engine CLI run failed');
+  assert.equal(runEngineCli(repo, command, { FAIL: '1' }, { fresh: true }), 1, 'the engine CLI run failed');
   const out = runHook(repo, command);
   assert.equal(out.status, 0, out.stderr);
   assert.equal(runs(), 2);
@@ -153,17 +153,43 @@ test('a pass the engine CLI ran with a tampered PATH or different cwd is not reu
   assert.doesNotMatch(subOut.stdout, /reused/);
 });
 
-test('the engine CLI never reuses a prior pass and ignores caller-supplied stopHook or hookKey', async () => {
+test('the engine CLI reuses its own pass on the same tree, and fresh: true runs the command again', async () => {
   const repo = makeTestRepo();
   const { command, runs } = countingCommand();
   assert.equal(runEngineCli(repo, command), 0);
   assert.equal(runs(), 1);
-  // Passing stopHook or hookKey in JSON must neither skip execution nor overwrite the computed key.
-  assert.equal(runEngineCli(repo, command, {}, { stopHook: 'forged', hookKey: 'forged' }), 0);
-  assert.equal(runs(), 2, 'engine CLI ran the command again');
-  const entries = (await readRepoLedger(repo)).entries;
-  assert.notEqual(entries[1]?.hookKey, 'forged');
-  assert.equal(entries[1]?.hookKey, entries[0]?.hookKey);
+  assert.equal(runEngineCli(repo, command), 0);
+  assert.equal(runs(), 1, 'an unchanged tree did not run the command again');
+  assert.equal(runEngineCli(repo, command, {}, { fresh: true }), 0);
+  assert.equal(runs(), 2, 'fresh: true ran it');
+  writeFileSync(join(repo, 'tracked.txt'), 'changed\n');
+  assert.equal(runEngineCli(repo, command), 0);
+  assert.equal(runs(), 3, 'a changed tree ran it');
+});
+
+for (const field of ['stopHook', 'hookKey']) {
+  test(`the engine CLI ignores a caller-supplied ${field} (review r1s2, r2s1)`, async () => {
+    const repo = makeTestRepo();
+    const { command, runs } = countingCommand();
+    assert.equal(runEngineCli(repo, command), 0);
+    const seeded = (await readRepoLedger(repo)).entries[0]?.hookKey;
+    assert.equal(typeof seeded, 'string');
+    // Under another PATH, naming the seeded pass's key in the request must not
+    // reuse that pass, and the run records its own computed key.
+    assert.equal(runEngineCli(repo, command, { PATH: `${makeTempDir()}:${process.env.PATH}` }, { [field]: seeded }), 0);
+    assert.equal(runs(), 2, 'the forged key did not reuse the seeded pass');
+    const entries = (await readRepoLedger(repo)).entries;
+    assert.equal(typeof entries[1]?.hookKey, 'string');
+    assert.notEqual(entries[1]?.hookKey, seeded);
+  });
+}
+
+test('a pass from an engine CLI call with another PATH is not reused by the engine CLI', () => {
+  const repo = makeTestRepo();
+  const { command, runs } = countingCommand();
+  assert.equal(runEngineCli(repo, command, { PATH: `${makeTempDir()}:${process.env.PATH}` }), 0);
+  assert.equal(runEngineCli(repo, command), 0);
+  assert.equal(runs(), 2, 'a pass with a tampered PATH is not trusted');
 });
 
 test('a pass from a hook call with another environment is not reused (review r1m1)', () => {

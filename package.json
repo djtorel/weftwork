@@ -43,7 +43,7 @@
     "build": "tsc -p tsconfig.build.json",
     "prepack": "npm run build",
     "typecheck": "tsc --noEmit",
-    "test": "node --test"
+    "test": "WEFTWORK_QUEUE=off node --test"
   },
   "devDependencies": {
     "@types/node": "26.6.11",

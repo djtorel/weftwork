@@ -28,6 +28,14 @@ export type GateRequest = {
   reserveRuns?: number;
   stopHook?: string;
   hookKey?: string;
+  /** Run the command even when a pass on this tree can be reused. */
+  fresh?: boolean;
+  /** The machine-wide run queue (run-queue.ts), set by the CLIs from the
+   * setting files, never parsed from the request. */
+  queue?: { dir: string; slots: number };
+  /** Set by the engine while its run holds a queue slot: the command then
+   * gets WEFTWORK_QUEUE=held, so a run inside it takes no slot. */
+  holdsSlot?: boolean;
 };
 
 export type Reason =
@@ -107,7 +115,10 @@ function readObject(text: string): Record<string, unknown> | string {
 
 /** The first problem with an optional engine key, or null when all are fine. */
 function optionalError(data: Record<string, unknown>): string | null {
-  const { timeoutMs, blocked } = data;
+  const { timeoutMs, blocked, fresh } = data;
+  if (fresh !== undefined && typeof fresh !== 'boolean') {
+    return '"fresh" must be true or false';
+  }
   if (timeoutMs !== undefined && !isTimeout(timeoutMs)) {
     return `"timeoutMs" must be an integer from 1 to ${maxTimeoutMs}`;
   }
@@ -121,7 +132,7 @@ function optionalError(data: Record<string, unknown>): string | null {
   return null;
 }
 
-const optionalKeys = ['timeoutMs', 'blocked', ...limitKeys] as const;
+const optionalKeys = ['timeoutMs', 'blocked', 'fresh', ...limitKeys] as const;
 
 /** The optional keys that are present in `data`. */
 function pickOptional(data: Record<string, unknown>): Record<string, unknown> {
@@ -135,7 +146,8 @@ function pickOptional(data: Record<string, unknown>): Record<string, unknown> {
  * string `cwd`, an optional integer `timeoutMs` from 1 to 2147483647, and the
  * engine's optional keys: a `blocked` text (1 to 1000 characters, not only
  * spaces), an integer `stallAfter` from 2 to 1000, an integer
- * `maxFailures` from 1 to 1000 and an integer `maxRuns` from 1 to 1000.
+ * `maxFailures` from 1 to 1000, an integer `maxRuns` from 1 to 1000 and
+ * a boolean `fresh` (run even when a pass on this tree can be reused).
  * The budget setting files (docs/BUDGET.md) then set the limits, and a
  * request value is used only when it is lower (e09s01). Other keys are
  * ignored, since later stories add keys. Returns a value for bad input,
@@ -184,7 +196,8 @@ async function runAndCompare(
   signal?: AbortSignal,
 ): Promise<Verdict> {
   const timeoutMs = request.timeoutMs ?? defaultTimeoutMs;
-  const outcome = await runCommand(request.command, request.cwd, timeoutMs, signal);
+  const env = request.holdsSlot === true ? { ...process.env, WEFTWORK_QUEUE: 'held' } : undefined;
+  const outcome = await runCommand(request.command, request.cwd, timeoutMs, signal, env);
   if (outcome.reason === 'passed') {
     const reason = settle(before, await fingerprintTree(request.cwd));
     return verdictOf(request, { reason, exitCode: outcome.exitCode }, before);

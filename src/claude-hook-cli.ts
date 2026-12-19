@@ -59,6 +59,7 @@ import {
 } from './claude/claude-hook.ts';
 import { applyBudget } from './engine/budget.ts';
 import { loadStopGate } from './claude/stop-gate-setting.ts';
+import { loadRunQueue } from './engine/run-queue.ts';
 import { entryTimeout, type SettingsText } from './claude/claude-hook-timeout.ts';
 import { userSettingsPath } from './claude/claude-settings-file.ts';
 import { readRegularFile } from './shared/regular-file.ts';
@@ -198,13 +199,20 @@ async function run(args: string[]): Promise<HookOutput> {
     // review F2, CWE-150).
     return settingUnusable(terminalSafe(budgeted.error));
   }
+  // The machine-wide run queue (docs/BUDGET.md § The run queue). The wait
+  // counts against the hook's own deadline.
+  const queued = await loadRunQueue(dir.dir, process.env);
+  if (!queued.ok) {
+    return settingUnusable(terminalSafe(queued.error));
+  }
+  const queue = queued.queue === null ? {} : { queue: queued.queue };
   // The setting sets the command limit (budget.stop_hook_timeout_seconds); an entry
   // whose timeout is too short for it lowers it, so the hook still answers
   // before the host cuts it off.
   const setting = (budgeted.request.timeoutMs ?? 0) / 1000;
   const limit = commandLimit(setting, entryTimeout(settingsTexts(dir.dir), request.request.command));
   moveDeadline(limit);
-  const answer = await runEngine({ ...budgeted.request, timeoutMs: limit.seconds * 1000 }, controller.signal);
+  const answer = await runEngine({ ...budgeted.request, ...queue, timeoutMs: limit.seconds * 1000 }, controller.signal);
   // An aborted run answers `killed`, which allows the stop. A signal is not a
   // result, so block.
   if (controller.signal.aborted) {
