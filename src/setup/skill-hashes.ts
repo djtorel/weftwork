@@ -31,6 +31,7 @@ export const shippedSkillTexts: Readonly<Record<string, readonly string[]>> = {
     '22f99bfcd3cb4afffc3a895bf2bf5674b78d5c6a1ecd0457b4e071c88cbd7077', // PR #126
     '23cf353199033b2bbd50e912adabaecf752b2de03eb3e3f0066bb1d89623b4ba',
     '7950388ab1ad9992a930ab3741dbb817158cced4c23ff88b296739c5120443af',
+    '354e490aea52c325a1593674704f6f648a1fee9b7d1658346c22df4d3621f84d',
   ],
   'TSTACK-LICENSE': [
     '8095f9a9f97d074131f6a2ce09b952d12c18b36f09f4e5df0517c4e64e82c851',
@@ -65,6 +66,7 @@ export const shippedSkillTexts: Readonly<Record<string, readonly string[]>> = {
     '83f0fa22b038f07d490e331afb53597a799c9853f235a6352eaad1f9c9b0d513',
     '52ba6310d7f1b0268bd7f667164bb8fdd718c3005c60a037ba5e9336529a2269',
     '4e2fef4d100efaea4b4a434eca81109de49f2f74ae311471c34ce4fe21a15293',
+    '7634c93dc1cc7970d92b801bac61a091832597fe1f251e5ef2ae4da3750f165e',
   ],
   'pr-it/SKILL.md': [
     'c000cda6a77ec0df063c2923f7dfb76039e233fd1674cd62e6b24c18a586b9c3',

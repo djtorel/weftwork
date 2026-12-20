@@ -13,9 +13,12 @@ export type ReviewSetting = { reviewers: string[]; panel: number; maxRounds: num
 export type ReviewSettingResult = { ok: true; review: ReviewSetting } | Failure;
 
 /** Three reviewers from three model families, in the order a round tries
- * them: Gemini Neon through the Antigravity CLI, then Codex (GPT Sol, its
- * default model), then Claude Opus at high effort, last because the owner
- * writes code with Opus and a review gains most from another family. A
+ * them: Codex (GPT Sol, its default model), then Gemini Neon through the
+ * Antigravity CLI, then Claude Opus at high effort. Codex is first because
+ * in the owner's history it answered more of its runs than agy did (86% to
+ * 75%) in well under half the time (86 s to 213 s a run); Opus is last
+ * because the owner writes code with Opus and a review gains most from
+ * another family (docs/REVIEW.md § The built-in reviewers). A
  * round needs `review.panel` of them to answer (1 by default); one that
  * fails, such as one out of quota or not installed, is replaced by the next
  * (docs/REVIEW.md § The panel). Each is read-only: Claude and Codex with the
@@ -26,8 +29,8 @@ export type ReviewSettingResult = { ok: true; review: ReviewSetting } | Failure;
  * others open the folder that holds them (e11s06, docs/UI.md). agy runs no
  * shell command, so it reads the change from the diff file (WEFTWORK_DIFF). */
 export const defaultReviewers: readonly string[] = [
-  `agy --model gemini-4-neon-high --mode plan --settings '{"permissions":{"deny":["command(*)","write_file(*)","read_url(*)","execute_url(*)","mcp(*)"]}}' \${WEFTWORK_IMAGES_DIR:+--add-dir "$WEFTWORK_IMAGES_DIR"} \${WEFTWORK_DIFF:+--add-dir "\${WEFTWORK_DIFF%/*}"} -p "$(cat)"`,
   'codex exec --ignore-user-config --sandbox read-only --ephemeral ${WEFTWORK_IMAGES:+--image "$WEFTWORK_IMAGES"} -',
+  `agy --model gemini-4-neon-high --mode plan --settings '{"permissions":{"deny":["command(*)","write_file(*)","read_url(*)","execute_url(*)","mcp(*)"]}}' \${WEFTWORK_IMAGES_DIR:+--add-dir "$WEFTWORK_IMAGES_DIR"} \${WEFTWORK_DIFF:+--add-dir "\${WEFTWORK_DIFF%/*}"} -p "$(cat)"`,
   'claude -p --model opus --effort high --setting-sources "" --tools Read,Grep,Glob,Bash --permission-mode dontAsk ${WEFTWORK_IMAGES_DIR:+--add-dir "$WEFTWORK_IMAGES_DIR"}',
 ];
 

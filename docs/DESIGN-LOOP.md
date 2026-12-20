@@ -218,7 +218,7 @@ in that case, set `design.panel: 2` explicitly. See [the reviewer
 settings](REVIEW.md#excluding-the-orchestrating-model).
 
 With no `design.reviewers`, a round uses the review's reviewers: by
-default Gemini Neon, Codex and Claude Opus. Unlike a code review, which
+default Codex, Gemini Neon and Claude Opus. Unlike a code review, which
 asks one of them by default, a design round asks for 2: the first two in
 the list, with the third as the stand-in when one fails. At most 2
 reviewers run at once, so a panel of 2 is one pair that runs together,
