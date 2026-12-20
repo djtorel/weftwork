@@ -36,6 +36,17 @@ test('skip only the orchestrating model, keeping the configured order for code a
   }
 });
 
+test('with the built-in list a routine round asks Codex first, and Gemini first when Codex orchestrates', async () => {
+  const repo = makeTestRepo();
+  const dir = makeTempDir();
+  mkdirSync(join(dir, 'weftwork'));
+  writeFileSync(join(dir, 'weftwork', 'config.yaml'), 'reviewer_models: {codex: sol, agy: neon, claude: opus}\n');
+  for (const [model, first] of [['claude-opus-5-5', ['codex', 'agy']], ['gpt-6.2-sol', ['agy', 'claude']], ['gemini-4-neon-high', ['codex', 'claude']], ['', ['codex', 'agy', 'claude']]] as const) {
+    const review = await routineReview(repo, { XDG_CONFIG_HOME: dir, WEFTWORK_ORCHESTRATOR_MODEL: model });
+    assert.deepEqual(review.ok && review.review.reviewers.map((command) => command.split(' ')[0]), first, model);
+  }
+});
+
 test('read only the current T3 model, prefer an explicit override and tolerate a missing CLI', async () => {
   const repo = makeTestRepo();
   const cli = join(makeTempDir(), 'fake t3');

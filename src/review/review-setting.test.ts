@@ -9,15 +9,16 @@ import { defaultReviewers, resolveReview } from './review-setting.ts';
 
 const file = (text: string, path = '/repo/weftwork.yaml') => ({ path, text });
 
-test('no file: Gemini Neon, then Codex, then Opus, a panel of 1, 3 rounds, 5 when sensitive, 420 s, slow after 180 s', () => {
+test('no file: Codex, then Gemini Neon, then Opus, a panel of 1, 3 rounds, 5 when sensitive, 420 s, slow after 180 s', () => {
   const result = resolveReview({ user: null, repo: null });
   assert.deepEqual(result, {
     ok: true,
     review: { reviewers: defaultReviewers, panel: 1, maxRounds: 3, maxRoundsSensitive: 5, timeoutSeconds: 420, slowSeconds: 180, sensitivePaths: [] },
   });
+  // Codex first: it answered more of the owner's runs than agy, in well under half the time (docs/REVIEW.md § The built-in reviewers).
   assert.deepEqual(
     defaultReviewers.map((command) => command.split(' ')[0]),
-    ['agy', 'codex', 'claude'],
+    ['codex', 'agy', 'claude'],
   );
 });
 

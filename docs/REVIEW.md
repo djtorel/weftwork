@@ -2,8 +2,8 @@
 
 <!-- story: e11s03, e13s02, e13s03, e13s05 -->
 
-Before a pull request, a reviewer model reads the change: by default Gemini
-Neon, with Codex (GPT Sol) and then Claude Opus standing in when it fails,
+Before a pull request, a reviewer model reads the change: by default Codex
+(GPT Sol), with Gemini Neon and then Claude Opus standing in when it fails,
 and all three for a sensitive change or a full panel (below). The
 engine runs the reviewers, reads their findings and counts the rounds, so
 the round ceiling does not depend on the agent's prose. The `second-opinion`
@@ -44,7 +44,7 @@ review:
 
 | Key | What it is | Range | Built-in |
 | --- | --- | --- | --- |
-| `reviewers` | Reviewer commands in the order a round tries them, for example `codex exec`, `claude -p` or `gemini -p`, each in its read-only mode (`docs/UI.md` gives `claude -p`, `agy -p` and `gemini -p` entries that also get the screenshots). A file's list replaces the list before it whole. | 1 to 5 | Gemini Neon, Codex, Claude Opus, each read-only (below) |
+| `reviewers` | Reviewer commands in the order a round tries them, for example `codex exec`, `claude -p` or `gemini -p`, each in its read-only mode (`docs/UI.md` gives `claude -p`, `agy -p` and `gemini -p` entries that also get the screenshots). A file's list replaces the list before it whole. | 1 to 5 | Codex, Gemini Neon, Claude Opus, each read-only (below) |
 | `panel` | How many reviewers must answer a round; the next in the list stands in for one that fails (below, The panel) | 1 to 5 | 1 |
 | `max_rounds` | Rounds on one branch | 1 to 10 | 3 |
 | `max_rounds_sensitive` | Rounds on one branch for a `sensitive` change | 1 to 10 | 5 |
@@ -58,20 +58,24 @@ file rules as the budget. An unknown key under `review` is an error.
 ## The built-in reviewers
 
 With no `review.reviewers`, these three are the list, in this order, one
-from each model family. Opus is last because the owner writes code with
-Opus, and a review gains most from a model of another family; it answers
-when the other two fail, or when a round needs all three:
+from each model family. Codex is first because it answers more often and
+faster: in the owner's history of 863 tasks in 10 projects (2026-12-19),
+Codex answered 885 of 1033 runs (86%) at 86 s a run, and agy 581 of 776
+(75%) at 213 s a run, with 3 of 23 in one project and 0 of 6 in another.
+Opus is last because the owner writes code with Opus, and a review gains
+most from a model of another family; it answers when the other two fail,
+or when a round needs all three:
 
 ```bash
-agy --model gemini-4-neon-high --mode plan --settings '{"permissions":{"deny":["command(*)","write_file(*)","read_url(*)","execute_url(*)","mcp(*)"]}}' ${WEFTWORK_IMAGES_DIR:+--add-dir "$WEFTWORK_IMAGES_DIR"} ${WEFTWORK_DIFF:+--add-dir "${WEFTWORK_DIFF%/*}"} -p "$(cat)"
 codex exec --ignore-user-config --sandbox read-only --ephemeral ${WEFTWORK_IMAGES:+--image "$WEFTWORK_IMAGES"} -
+agy --model gemini-4-neon-high --mode plan --settings '{"permissions":{"deny":["command(*)","write_file(*)","read_url(*)","execute_url(*)","mcp(*)"]}}' ${WEFTWORK_IMAGES_DIR:+--add-dir "$WEFTWORK_IMAGES_DIR"} ${WEFTWORK_DIFF:+--add-dir "${WEFTWORK_DIFF%/*}"} -p "$(cat)"
 claude -p --model opus --effort high --setting-sources "" --tools Read,Grep,Glob,Bash --permission-mode dontAsk ${WEFTWORK_IMAGES_DIR:+--add-dir "$WEFTWORK_IMAGES_DIR"}
 ```
 
 | Reviewer | CLI | Model | Read-only by |
 | --- | --- | --- | --- |
-| `agy` | Antigravity CLI | Gemini 4 Neon, high effort | Deny rules on every shell command, file write, URL and MCP tool, over the user's settings; `plan` mode |
 | `codex` | Codex CLI | Codex's default, GPT Sol (`gpt-6.2-sol` on 2026-11-21) | `--sandbox read-only`, no user config |
+| `agy` | Antigravity CLI | Gemini 4 Neon, high effort | Deny rules on every shell command, file write, URL and MCP tool, over the user's settings; `plan` mode |
 | `claude` | Claude Code | Opus (the `opus` alias for the latest), high effort | Read tools and Bash only, `dontAsk`, no settings files |
 
 Claude and Codex run with the user's own settings off. agy has no way to
@@ -134,8 +138,8 @@ replaced by the next in the list at once, also while another reviewer still
 runs; the report shows it with the reason, and it counts as neither a pass
 nor a block. The ones after the panel is full do not run. A round never
 waits for a reviewer's usage to come back (below, A reviewer with no
-usage). With the built-in list and a panel of 1, Gemini reviews; when it
-fails, Codex; when that fails too, Opus. A panel of 2 is Gemini and Codex. When every reviewer failed, the
+usage). With the built-in list and a panel of 1, Codex reviews; when it
+fails, Gemini; when that fails too, Opus. A panel of 2 is Codex and Gemini. When every reviewer failed, the
 round has no verdict (exit 3).
 
 How many must answer:

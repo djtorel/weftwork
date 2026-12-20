@@ -5,7 +5,7 @@ description: Use when the user says "second opinion" or "full panel", and as the
 
 # Second Opinion
 
-Have a reviewer model (Gemini Neon by default, then Codex, then Opus when
+Have a reviewer model (Codex by default, then Gemini Neon, then Opus when
 the one before fails) review your change, read-only, in a loop, before the
 pull request. The engine runs
 the reviewers, reads the findings and counts the rounds (`docs/REVIEW.md`).

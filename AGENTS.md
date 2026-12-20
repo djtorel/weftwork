@@ -62,9 +62,9 @@ under its own hooks (below).
    For UI work, run the design loop until it passes or stops
    (`docs/DESIGN-LOOP.md`).
 4. Prove it: run the task's check and Preflight, and keep the output.
-5. Review with the `second-opinion` skill (Gemini Neon by default, then Codex,
+5. Review with the `second-opinion` skill (Codex by default, then Gemini Neon,
    then Opus; all three for a sensitive change or "Full panel"; read-only,
-   at most 3 rounds).
+   at most 3 rounds, 5 for a sensitive change).
 6. File the PR with the `pr-it` skill, wait for CI, fix real failures. Stop
    when it is ready. The owner merges, unless the task said "all in".
 7. Update the backlog: tick the task and add any follow-ups you found.
