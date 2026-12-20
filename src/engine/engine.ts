@@ -13,10 +13,13 @@
 // within the handover reserve (e09s03) carries a detail that tells the agent
 // to write the handoff before the loop ceiling stops the loop.
 //
-// `done` comes only from the gate, which never reads the ledger (C4). The
-// ledger only decides which not-done state a run ends in. The agent can edit
-// the ledger, so it can erase failures to defeat a stop rule, or add failures
-// to force one; it cannot make `done` (threat model T3).
+// `done` comes from the gate, which never reads the ledger (C4), with one
+// exception below: a reused pass. The ledger otherwise only decides which
+// not-done state a run ends in. The agent can edit the ledger, so it can
+// erase failures to defeat a stop rule, or add failures to force one; a
+// forged pass line with the right fingerprint and run key would also be
+// reused as done, so a reused pass is as strong as the guard that protects
+// the ledger, the same as the PR proof (threat model T3, reuse.ts).
 //
 // Every answer carries `budget` (e09s04), counted from the same ledger read
 // that decided it. The stop rules themselves are in engine-rules.ts.
@@ -25,12 +28,13 @@
 // PR proof pairs a run with its stop state by id. A refusal also names the
 // last run of the command it read (`after`), since it writes no run line.
 //
-// One exception to C4, for the Stop hook only (`stopHook`): after the
-// refusals, a pass that already ran on the same tree, in the same canonical
-// directory and security-relevant environment (from an earlier Stop hook or
-// from the engine CLI), is reused and the command does not run again
-// (reuse.ts). It writes no run line, so it is not a run in the budget. The
-// engine CLI never reuses a pass.
+// One exception to C4: after the refusals, a pass of the same command that
+// already ran on the same tree, in the same canonical directory and
+// security-relevant environment (the run key the Stop hook sets as
+// `stopHook` and the engine CLI as `hookKey`), is reused and the command does
+// not run again (reuse.ts). It writes no run line, so it is not a run in the
+// budget. `fresh: true` in the request runs the command anyway. A request
+// with neither key (a library caller) never reuses a pass.
 import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { budgetUsed, type BudgetUsed } from './budget-report.ts';
@@ -47,6 +51,7 @@ import { runLoggedGate, type GateRequest, type Verdict } from './gate.ts';
 import { appendState, failingRun, ledgerPath, type LedgerEntry, type StateEntry } from './ledger.ts';
 import { takeOverride, type Override } from './override.ts';
 import { reusablePass } from './reuse.ts';
+import { takeSlot } from './run-queue.ts';
 import type { State } from './states.ts';
 
 /** A verdict, the state the run ended in, and a short text for some states. */
@@ -168,15 +173,51 @@ async function decide(
   request: GateRequest,
   signal: AbortSignal | undefined,
 ): Promise<{ answer: Decided; read: LedgerForRules }> {
-  const before = await readEntries(path, request.maxRuns);
-  const refusal = await refusedBeforeRun(path, runId, before, request);
+  const early = await refuseOrReuse(path, runId, await readEntries(path, request.maxRuns), request);
+  if (early !== null) {
+    return early;
+  }
+  // Wait for a machine-wide run slot (run-queue.ts). Other runs may have
+  // failed or passed meanwhile, so read the ledger again and repeat the
+  // refusals and the reuse with that read before the command runs.
+  const slot = request.queue === undefined ? null : await takeSlot(request.queue, { command: request.command, cwd: request.cwd }, signal);
+  try {
+    if (slot !== null) {
+      const late = await refuseOrReuse(path, runId, await readEntries(path, request.maxRuns), request);
+      if (late !== null) {
+        return late;
+      }
+    }
+    return await runAndClassify(path, runId, { ...request, holdsSlot: slot?.held === true }, signal);
+  } finally {
+    slot?.release();
+  }
+}
+
+/** The answer for a run that must not start, or that reuses a pass, from
+ * `read`; null when the command may run. */
+async function refuseOrReuse(
+  path: string | null,
+  runId: string,
+  read: LedgerForRules,
+  request: GateRequest,
+): Promise<{ answer: Decided; read: LedgerForRules } | null> {
+  const refusal = await refusedBeforeRun(path, runId, read, request);
   if (refusal !== null) {
-    return { answer: refusal, read: before };
+    return { answer: refusal, read };
   }
-  const reused = request.stopHook === undefined ? null : await reusedAnswer(path, request, request.stopHook);
-  if (reused !== null) {
-    return { answer: reused, read: before };
-  }
+  const key = request.stopHook ?? request.hookKey;
+  const reused = key === undefined || request.fresh === true ? null : await reusedAnswer(path, request, key);
+  return reused === null ? null : { answer: reused, read };
+}
+
+/** Run the gate and decide the state the run ends in. */
+async function runAndClassify(
+  path: string | null,
+  runId: string,
+  request: GateRequest,
+  signal: AbortSignal | undefined,
+): Promise<{ answer: Decided; read: LedgerForRules }> {
   const { verdict, writeProblem } = await runLoggedGate(request, path, runId, signal);
   const read = await readEntries(path, request.maxRuns);
   // A run whose line was not written is missing from the ledger (e09s02).

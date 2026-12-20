@@ -41,6 +41,7 @@ import { printAnswer } from './shared/cli-io.ts';
 import { runEngine } from './engine/engine.ts';
 import { parseRequest } from './engine/gate.ts';
 import { runKey } from './engine/reuse.ts';
+import { loadRunQueue } from './engine/run-queue.ts';
 import { badInputExitCode, exitCodes } from './engine/states.ts';
 
 const maxInputBytes = 1024 * 1024;
@@ -129,12 +130,16 @@ if (read.ok) {
   const parsed = parseRequest(read.text, process.cwd());
   // The budget setting files set the limits (e09s01); a bad file is bad input.
   const budgeted = parsed.ok ? await applyBudget(parsed.request, process.env) : parsed;
-  if (budgeted.ok) {
-    const request = { ...budgeted.request, hookKey: runKey(budgeted.request.cwd, process.env) };
+  // The machine-wide run queue (docs/BUDGET.md § The run queue); a bad
+  // parallel_runs is bad input, as a bad budget is.
+  const queued = budgeted.ok ? await loadRunQueue(budgeted.request.cwd, process.env) : budgeted;
+  if (!queued.ok) {
+    failUnreadable(queued.error);
+  } else if (budgeted.ok) {
+    const queue = queued.queue === null ? {} : { queue: queued.queue };
+    const request = { ...budgeted.request, ...queue, hookKey: runKey(budgeted.request.cwd, process.env) };
     const answer = await runEngine(request, controller.signal);
     printAnswer(answer, exitCodes[answer.state]);
-  } else {
-    failUnreadable(budgeted.error);
   }
 } else if (read.reason === 'aborted') {
   // Nothing ran and no command is known, so nothing is logged.

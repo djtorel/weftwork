@@ -249,6 +249,55 @@ and lets the stop go ahead as not done, with the error. An off gate still
 writes the call record, so the live check (`docs/GUARD.md`) still sees the
 hook run.
 
+## The run queue
+
+<!-- story: run-queue -->
+
+At most `parallel_runs` gate runs go at once on one machine, across every
+project, worktree and agent: runs of the engine CLI and of the Stop hook.
+A run that finds every slot taken says `waiting for a run slot` on stderr
+and waits. When its turn comes it first looks for a pass of the same
+command on the same tree (§ A reused pass), which another run may have got
+while it waited, and runs nothing if it finds one.
+
+| Value | Runs at once |
+| --- | --- |
+| Unset | 2 |
+| An integer from 1 to 64 | That many |
+| `off` | No limit |
+
+```yaml
+---
+parallel_runs: 1
+```
+
+`parallel_runs` is a top-level key of the same two files; the repository
+file wins over the user file. One limit holds for the whole machine: the
+lowest of the run's own and those of the runs that hold a slot, so a
+project set to 1 is not joined by a project that uses the default 2. A
+waiting run reads the ledger again when its turn comes, so a ceiling that
+another run reached meanwhile stops it before it runs. A cache folder that
+cannot be used does not stop the run: it goes ahead without a slot, with a
+note. In 863 recorded tasks up to 5 gate runs ran
+at once on one machine, and on a large project parallel full suites pushed
+the load average past 100, which made timing tests flaky and caused more
+runs. The wait does not count in the run's time in the ledger; on the Stop
+hook it counts against the hook's own deadline.
+
+The slots are files under `$XDG_CACHE_HOME/weftwork/run-slots`
+(`~/.cache/weftwork/run-slots` when it is unset), each published whole
+with its owner record. A slot whose holder no
+longer runs, or is more than a day old, is taken over, so a killed run does
+not block the queue. A run inside a run takes no slot: the engine gives the
+command `WEFTWORK_QUEUE=held`, so a Preflight that runs the engine again
+does not wait for its own slot. `WEFTWORK_QUEUE=off` turns the queue off
+for one command; this repository's `npm test` sets it, since its tests run
+the engine many times. A short admission lock is held while a run looks at
+the slots and takes one; a run that stalls for more than 10 s there loses
+the lock and gives its slot back, and a stale slot is removed only while it
+is still the one judged stale. The queue is for load, not a security
+boundary: anyone who can write the cache folder can change it.
+
 ## The Stop hook's time limit
 
 The Claude Code Stop hook runs the declared command for at most
@@ -357,10 +406,15 @@ session runs, so the last turn can be missing from the count.
 
 ### A reused pass
 
-With `stop_gate` set to `full` or `fast`, the Stop hook runs at every stop. When the tree has not changed since the
-last pass of the declared command, it does not run the command again. It
-allows the stop and says `reused the pass of <time> on this tree`. All of
-these must be true:
+When the tree has not changed since the last pass of a command, neither
+the Stop hook nor the engine CLI (`weftwork engine`) runs it again. The
+answer is `done` with `reused the pass of <time> on this tree`. So the
+`all-ready` steps that each run Preflight (before the review, in the
+review, after the rebase) run it once while nothing changes in between.
+Before 0.9.0 the engine CLI ran the command every time: in 863 recorded
+tasks, 18.5% of all gate time (28 h) was a second pass on a tree that had
+already passed. To run the command anyway, add `"fresh": true` to the
+request. All of these must be true:
 
 - The last run of the exact command string in the ledger is `done`.
 - No stop state other than `done` follows that run (the PR proof's rule,
@@ -385,8 +439,7 @@ stop rules still answer first: a ceiling that is reached answers
 
 A reused pass is not a run. It writes no line, so `runs` and `failures`
 stay as the ledger has them, and the budget line counts from the ledger as
-read before the check. The engine CLI never reuses a pass: it runs the
-command every time.
+read before the check.
 
 The fingerprint does not cover ignored files (such as `node_modules` or
 build output), the git `HEAD`, or anything outside the tree. A change there
