@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.9.0](https://github.com/djtorel/weftwork/compare/v0.8.0...v0.9.0) (2026-12-20)
+
+
+### ⚠ BREAKING CHANGES
+
+* **claude:** the Claude Code Stop hook runs no check by default. Set `stop_gate: full` in weftwork.yaml or the user config to keep the old behaviour, or `stop_gate: {fast: '<command>'}` to run a quicker check.
+
+### Features
+
+* **claude:** run nothing at a stop unless the owner sets stop_gate to full or a fast check ([#156](https://github.com/djtorel/weftwork/issues/156)) ([ffb6bd1](https://github.com/djtorel/weftwork/commit/ffb6bd1e913650fdf7b5867f21a5ae847392753a))
+
+
+### Performance
+
+* **engine:** skip a check that already passed on the same tree, and queue full checks machine-wide ([#159](https://github.com/djtorel/weftwork/issues/159)) ([1a093e6](https://github.com/djtorel/weftwork/commit/1a093e6250e89f8ba55a43c7e66b6ef9d30fa28f))
+* **engine:** stop a check as soon as the code changes under it, instead of finishing a run whose result is thrown away ([#161](https://github.com/djtorel/weftwork/issues/161)) ([39fb06c](https://github.com/djtorel/weftwork/commit/39fb06cf8dc2f4c5c98dff308030cbdaadc412cc))
+* **guard:** let plain reads and weftwork help through, and show history time totals next to medians ([#158](https://github.com/djtorel/weftwork/issues/158)) ([664d40a](https://github.com/djtorel/weftwork/commit/664d40a8be09d7301d6f08658b99c2c3e1167f1c))
+* **review:** ask Codex first, then Gemini, then Opus by default ([#160](https://github.com/djtorel/weftwork/issues/160)) ([b0ad744](https://github.com/djtorel/weftwork/commit/b0ad744ac0ea93cbed22daec849b14f18ca50e94))
+
 ## [0.8.0](https://github.com/djtorel/weftwork/compare/v0.7.0...v0.8.0) (2026-12-12)
 
 
