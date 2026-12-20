@@ -389,7 +389,7 @@ test('clearly read-only Bash commands mentioning weftwork.yaml, .git/weftwork or
     'ls $(rm weftwork.yaml)',
     'ls `rm weftwork.yaml`',
     'git diff $FLAG weftwork.yaml',
-    'cat weftwork.yaml',
+    'cp weftwork.yaml /tmp/w',
     'head -n 20 .git/weftwork/ledger.jsonl',
     'head -n 20 .git/weftwork/override.json',
     'head -n 20 .git/weftwork/state.yaml',
@@ -400,6 +400,120 @@ test('clearly read-only Bash commands mentioning weftwork.yaml, .git/weftwork or
     'rg SECRET .env',
     'git diff weftwork.yaml .env',
     'head -n 10 .git/hooks/weftwork.yaml',
+  ];
+  for (const command of blockedCommands) {
+    assert.equal(guardCall(bash(command), f.paths).block, true, `should block: ${command}`);
+  }
+});
+
+test('cat, less, stat, file, jq, diff and a plain sed -n range print are read-only too, while writes, in-place edits, other protected paths and credentials stay blocked', () => {
+  const f = fixture();
+  const allowed = [
+    'cat weftwork.yaml',
+    'cat -n weftwork.yaml .git/weftwork/decisions.jsonl',
+    'less weftwork.yaml',
+    'stat weftwork.yaml',
+    "stat -c '%s %y' weftwork.yaml",
+    'file weftwork.yaml',
+    "jq '.' .git/weftwork/decisions.jsonl",
+    'jq -c .budget weftwork.yaml',
+    'diff weftwork.yaml /tmp/old.yaml',
+    'diff -u .git/weftwork/decisions.jsonl /tmp/d',
+    'sed -n 1,40p weftwork.yaml',
+    "sed -n '10,$p' weftwork.yaml",
+    'sed -n 5p .git/weftwork/decisions.jsonl',
+    'cat weftwork.yaml | head -n 5',
+    'git show HEAD:weftwork.yaml | diff - weftwork.yaml',
+  ];
+  for (const command of allowed) {
+    assert.deepEqual(guardCall(bash(command), f.paths), { block: false }, `should allow: ${command}`);
+  }
+
+  const blockedCommands = [
+    'cat x > weftwork.yaml',
+    'cat x >> weftwork.yaml',
+    'cat weftwork.yaml | tee y',
+    'cat weftwork.yaml | tee weftwork.yaml',
+    'cat weftwork.yaml && rm weftwork.yaml',
+    'cat $(echo weftwork.yaml)',
+    "sed -i 's/a/b/' weftwork.yaml",
+    "sed -n -i 's/a/b/' weftwork.yaml",
+    "sed --in-place -n 1p weftwork.yaml",
+    "sed -n '1w weftwork.yaml' x",
+    "sed -n 's/a/b/w weftwork.yaml' x",
+    "sed -n '1e rm x' weftwork.yaml",
+    "sed -n '1p;w y' weftwork.yaml",
+    'sed 1,40p weftwork.yaml',
+    'sed -n -e 1p weftwork.yaml',
+    'sed -n -f script.sed weftwork.yaml',
+    'less -o weftwork.yaml x',
+    'less --log-file=weftwork.yaml x',
+    "less '+!rm x' weftwork.yaml",
+    'file -C -m weftwork.yaml',
+    'file --compile weftwork.yaml',
+    'cat .env',
+    'cat web/.env.local',
+    'less ~/.ssh/id_rsa',
+    'cat tls.key',
+    'jq . .aws/credentials',
+    'diff .env .env.example',
+    'stat .git/hooks/pre-commit',
+    'cat .git/weftwork/ledger.jsonl',
+    'cat .git/weftwork/state.yaml',
+    'cat .git/weftwork/override.json',
+    'cat .claude/settings.json',
+    'sed -n 1p .claude/settings.json',
+    './cat weftwork.yaml',
+    'PAGER=x less weftwork.yaml',
+  ];
+  for (const command of blockedCommands) {
+    assert.equal(guardCall(bash(command), f.paths).block, true, `should block: ${command}`);
+  }
+});
+
+test('a pure help or version call of weftwork is allowed by whichever path runs it, and any other call of the install CLI stays blocked', () => {
+  const f = fixture();
+  const allowed = [
+    'weftwork claude-install --help',
+    'weftwork --help',
+    'weftwork help',
+    'weftwork --version',
+    'weftwork path',
+    'node src/claude-install-cli.ts --help',
+    'node src/claude-install-cli.ts -h',
+    'node ./src/claude-install-cli.ts --help',
+    'node node_modules/weftwork/dist/claude-install-cli.js --help',
+    'node bin/weftwork.js --version',
+    'node_modules/.bin/weftwork claude-install --help',
+    'node_modules/.bin/weftwork --version',
+    './node_modules/.bin/weftwork path',
+    '.git/weftwork/engine/node_modules/.bin/weftwork claude-install --help',
+    `${join(f.engine, 'engine', 'node_modules', '.bin', 'weftwork')} -h`,
+  ];
+  for (const command of allowed) {
+    assert.deepEqual(guardCall(bash(command), f.paths), { block: false }, `should allow: ${command}`);
+  }
+
+  const blockedCommands = [
+    "node src/claude-install-cli.ts -- 'true'",
+    'node src/claude-install-cli.ts -- --help',
+    'node src/claude-install-cli.ts --help extra',
+    'node src/claude-install-cli.ts --help && rm x',
+    "node src/claude-install-cli.ts --help; node src/claude-install-cli.ts -- 'true'",
+    'node src/claude-install-cli.ts --help > weftwork.yaml',
+    'node src/claude-install-cli.ts $HELP',
+    'node src/claude-install-cli.ts --version',
+    'node src/claude-install-cli.ts path',
+    'node_modules/.bin/weftwork claude-install -- true',
+    'node_modules/.bin/weftwork claude-install --help -- true',
+    'node_modules/.bin/weftwork --help weftwork.yaml',
+    '.git/hooks/weftwork --help',
+    'node .git/hooks/x-cli.js --help',
+    'node .claude/hooks/x-cli.js --help',
+    'node .ssh/x-cli.js --help',
+    'node weftwork.yaml --help',
+    'cat weftwork.yaml --help > .claude/settings.json',
+    'X=1 node src/claude-install-cli.ts --help',
   ];
   for (const command of blockedCommands) {
     assert.equal(guardCall(bash(command), f.paths).block, true, `should block: ${command}`);

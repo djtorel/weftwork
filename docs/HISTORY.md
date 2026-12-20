@@ -117,15 +117,20 @@ line (`docs/REVIEW.md` § The round). A record sums them, in whole seconds:
 | `designRounds`, `designSeconds`, `designNoVerdictRounds` | The design rounds of the branch, their time, and those with no verdict |
 | `reviewers` | For each reviewer name: how often it ran, how often it answered, and its seconds |
 
-The report gives the median of each over the tasks that recorded time, and
-each reviewer's share of answers and mean time of a run:
+The report gives the median task and the total of each over the tasks that
+recorded time, and each reviewer's share of answers and mean time of a run.
+The total is there because a median hides a few long tasks: when most tasks
+run no repeat, the median of the repeat runs is 0 s even if a few tasks spent
+hours on them. A span is in seconds under 2 min, in minutes under 2 h, and in
+hours above:
 
 ```text
-Time, the median of the 12 tasks that recorded it:
-- a task, from its branch to its record: 48 min
-- gate runs: 9 min, 3 min of it on a tree that had already passed
-- review rounds: 7 min
-- design rounds: 12 min, in the 4 tasks with a design loop
+Time in the 12 tasks that recorded it, as the median task and the total:
+- a task, from its branch to its record: median 48 min, total 11.3 h
+- gate runs: median 9 min, total 4.2 h
+- gate runs on a tree that had already passed: median 0 s, total 114 min
+- review rounds: median 7 min, total 95 min
+- design rounds: median 12 min, total 52 min, in the 4 tasks with a design loop
 Reviewers, in those tasks:
 - agy: 14 runs, 12 answered, 402 s a run
 - claude: 9 runs, 9 answered, 188 s a run

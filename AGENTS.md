@@ -113,9 +113,11 @@ when `stop_gate` in `weftwork.yaml` is `full` (it is off by default;
 `$CLAUDE_PROJECT_DIR/src/`, so each worktree runs its own copy. They need
 `node_modules`: in a new worktree, run `bash tools/setup.sh` first. Until
 then both hooks crash, and Claude Code lets every call and every stop
-through. The guard blocks any Bash command whose text names a protected path
+through. The guard blocks a Bash command whose text names a protected path
 (`.claude/settings`, `weftwork.yaml`): read those files with the Read tool,
-and only the owner changes them.
+and only the owner changes them. A plain read-only command such as
+`cat weftwork.yaml` or `sed -n 1,40p weftwork.yaml`, and a help or version
+call of weftwork, are let through (`docs/GUARD.md` § How it decides).
 
 ## Architecture
 

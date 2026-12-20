@@ -46,7 +46,13 @@ function percentile(values: number[], p: number): number {
   return sorted[index] ?? 0;
 }
 
-const span = (seconds: number): string => (seconds < 120 ? `${Math.round(seconds)} s` : `${Math.round(seconds / 60)} min`);
+/** A time span: seconds under 2 min, minutes under 2 h, hours with one decimal
+ * above, so a total of many tasks stays readable. */
+const span = (seconds: number): string => {
+  if (seconds < 120) return `${Math.round(seconds)} s`;
+  if (seconds < 7200) return `${Math.round(seconds / 60)} min`;
+  return `${(seconds / 3600).toFixed(1)} h`;
+};
 
 /** Compact hygiene summary: unpruned design/ MB, clean merged linked
  * worktrees, and median/p90 single-run gate duration. */
@@ -67,20 +73,25 @@ function hygieneLines(records: TaskRecord[], hygiene?: HygieneSnapshot): string[
   return lines;
 }
 
-/** Where the time went (docs/HISTORY.md § Time): medians over the tasks
- * whose record holds time (version 2), then each reviewer over those tasks.
- * Empty when no task recorded time. */
+/** Where the time went (docs/HISTORY.md § Time): the median task and the
+ * total over the tasks whose record holds time (version 2), then each
+ * reviewer over those tasks. The total shows what a median of 0 s hides: a
+ * few tasks that spent hours. Empty when no task recorded time. */
 function timeLines(records: TaskRecord[]): string[] {
   // Every version 2 record holds time, also one whose runs rounded to 0 s (review round 1).
   const timed = records.filter((record) => record.history === 2);
   if (timed.length === 0) return [];
-  const of = (pick: (record: TaskRecord) => number | null | undefined, from = timed): number => median(from.flatMap((record) => pick(record) ?? []));
-  const lines = ['', `Time, the median of the ${plural(timed.length, 'task')} that recorded it:`];
-  if (timed.some((record) => typeof record.taskSeconds === 'number')) lines.push(`- a task, from its branch to its record: ${span(of((record) => record.taskSeconds))}`);
-  lines.push(`- gate runs: ${span(of((record) => record.gateSeconds))}, ${span(of((record) => record.repeatSeconds))} of it on a tree that had already passed`);
-  lines.push(`- review rounds: ${span(of((record) => record.reviewSeconds))}`);
+  const of = (pick: (record: TaskRecord) => number | null | undefined, from = timed): string => {
+    const values = from.flatMap((record) => pick(record) ?? []);
+    return `median ${span(median(values))}, total ${span(values.reduce((sum, value) => sum + value, 0))}`;
+  };
+  const lines = ['', `Time in the ${plural(timed.length, 'task')} that recorded it, as the median task and the total:`];
+  if (timed.some((record) => typeof record.taskSeconds === 'number')) lines.push(`- a task, from its branch to its record: ${of((record) => record.taskSeconds)}`);
+  lines.push(`- gate runs: ${of((record) => record.gateSeconds)}`);
+  lines.push(`- gate runs on a tree that had already passed: ${of((record) => record.repeatSeconds)}`);
+  lines.push(`- review rounds: ${of((record) => record.reviewSeconds)}`);
   const designed = timed.filter((record) => (record.designRounds ?? 0) > 0);
-  if (designed.length > 0) lines.push(`- design rounds: ${span(of((record) => record.designSeconds, designed))}, in the ${plural(designed.length, 'task')} with a design loop`);
+  if (designed.length > 0) lines.push(`- design rounds: ${of((record) => record.designSeconds, designed)}, in the ${plural(designed.length, 'task')} with a design loop`);
   const reviewers = new Map<string, ReviewerStats>();
   for (const record of timed) {
     for (const [name, one] of Object.entries(record.reviewers ?? {})) {

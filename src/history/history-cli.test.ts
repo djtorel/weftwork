@@ -81,8 +81,9 @@ test('a record holds the time of the gate runs, of a run on a tree that had alre
   assert.equal(record['designRounds'], 1);
   assert.deepEqual([record.reviewers['cat']?.runs, record.reviewers['cat']?.answered], [1, 1]);
   const report = node(cli, repo, {});
-  assert.match(report.stdout, /^Time, the median of the 1 task that recorded it:$/m);
-  assert.match(report.stdout, /^- gate runs: \d+ s, \d+ s of it on a tree that had already passed$/m);
+  assert.match(report.stdout, /^Time in the 1 task that recorded it, as the median task and the total:$/m);
+  assert.match(report.stdout, /^- gate runs: median \d+ s, total \d+ s$/m);
+  assert.match(report.stdout, /^- gate runs on a tree that had already passed: median \d+ s, total \d+ s$/m);
   assert.match(report.stdout, /^- cat: 1 run, 1 answered, \d+ s a run$/m);
 });
 
