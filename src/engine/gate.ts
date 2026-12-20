@@ -7,6 +7,7 @@
 import { appendEntry, ledgerPath } from './ledger.ts';
 import { isInteger, isRecord } from '../shared/json.ts';
 import { runCommand, type Outcome } from './process.ts';
+import { treeSignature, watchTree } from './tree-watch.ts';
 import { fingerprintTree, type FingerprintResult } from './tree.ts';
 
 /** `blocked`, `stallAfter` and `maxFailures` (e06s04), `maxRuns` (e09s02)
@@ -36,6 +37,9 @@ export type GateRequest = {
   /** Set by the engine while its run holds a queue slot: the command then
    * gets WEFTWORK_QUEUE=held, so a run inside it takes no slot. */
   holdsSlot?: boolean;
+  /** How often to look at the tree while the command runs; tests set it
+   * low. Never parsed from the request. */
+  treeWatchMs?: number;
 };
 
 export type Reason =
@@ -190,14 +194,49 @@ function settle(before: string, after: FingerprintResult): Reason {
   return 'no-tree';
 }
 
+/** How often a run looks at the tree while the command goes (tree-watch.ts). */
+export const defaultTreeWatchMs = 10000;
+
+/** Run the command, and stop it early when the tree changes under it and
+ * stays changed: the result would not be trusted anyway (tree-changed). */
+async function runWatched(request: GateRequest, before: string, signal?: AbortSignal): Promise<Outcome | 'tree-changed'> {
+  const timeoutMs = request.timeoutMs ?? defaultTimeoutMs;
+  const env = request.holdsSlot === true ? { ...process.env, WEFTWORK_QUEUE: 'held' } : undefined;
+  const start = await treeSignature(request.cwd, signal);
+  if (start === null) return runCommand(request.command, request.cwd, timeoutMs, signal, env);
+  const stop = new AbortController();
+  let changed = false;
+  const onAbort = () => stop.abort();
+  signal?.addEventListener('abort', onAbort, { once: true });
+  if (signal?.aborted) stop.abort();
+  // Only a change of the content stops the run: the full fingerprint must
+  // differ from the one taken before the run.
+  const confirm = async () => {
+    const now = await fingerprintTree(request.cwd);
+    return now.ok && now.fingerprint !== before;
+  };
+  const watch = watchTree(request.cwd, start, request.treeWatchMs ?? defaultTreeWatchMs, confirm, () => {
+    changed = true;
+    stop.abort();
+  });
+  try {
+    const outcome = await runCommand(request.command, request.cwd, timeoutMs, stop.signal, env);
+    return changed && signal?.aborted !== true ? 'tree-changed' : outcome;
+  } finally {
+    watch.stop();
+    signal?.removeEventListener('abort', onAbort);
+  }
+}
+
 async function runAndCompare(
   request: GateRequest,
   before: string,
   signal?: AbortSignal,
 ): Promise<Verdict> {
-  const timeoutMs = request.timeoutMs ?? defaultTimeoutMs;
-  const env = request.holdsSlot === true ? { ...process.env, WEFTWORK_QUEUE: 'held' } : undefined;
-  const outcome = await runCommand(request.command, request.cwd, timeoutMs, signal, env);
+  const outcome = await runWatched(request, before, signal);
+  if (outcome === 'tree-changed') {
+    return verdictOf(request, { reason: 'tree-changed', exitCode: null }, before);
+  }
   if (outcome.reason === 'passed') {
     const reason = settle(before, await fingerprintTree(request.cwd));
     return verdictOf(request, { reason, exitCode: outcome.exitCode }, before);

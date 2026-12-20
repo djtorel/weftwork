@@ -287,8 +287,8 @@ function failedLines(limit: CommandLimit): Record<Reason, string> {
     signal: makeItPass,
     timeout: timeoutLine(limit),
     'tree-changed':
-      'The command passed but changed the working tree, so the result is not trusted. ' +
-      'Make it leave the tree as it found it.',
+      'The working tree changed during the run, so the result is not trusted. ' +
+      'Make the command leave the tree as it found it, and do not edit files while it runs.',
     'no-tree': couldNotCheck('the working tree could not be fingerprinted'),
     'no-ledger': couldNotCheck('the passing run could not be recorded in the ledger'),
     'not-started': couldNotCheck('the command could not be started'),

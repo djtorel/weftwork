@@ -236,7 +236,7 @@ const failedWords: Array<[Reason, RegExp]> = [
   ['exit-nonzero', /Make that command pass/],
   ['signal', /Make that command pass/],
   ['timeout', /ran past/],
-  ['tree-changed', /changed the working tree/],
+  ['tree-changed', /working tree changed during the run/],
   ['no-tree', /could not check/],
   ['no-ledger', /could not check/],
   ['not-started', /could not check/],
