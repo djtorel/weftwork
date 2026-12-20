@@ -298,6 +298,30 @@ the lock and gives its slot back, and a stale slot is removed only while it
 is still the one judged stale. The queue is for load, not a security
 boundary: anyone who can write the cache folder can change it.
 
+## A tree that changes during a run
+
+<!-- story: tree-watch -->
+
+A run whose working tree changes is not done (`tree-changed`): the gate
+compares the tree before and after the command. Before 0.9.0 the command
+still ran to its end first. In 863 recorded tasks, 28% of one project's
+logged runs (4.4 h, about 267 s each) passed and were then thrown away
+because the agent kept editing while they ran.
+
+Now the engine looks at the tree every 10 s while the command runs, with
+`git status` (tracked changes and untracked, not ignored, files) and each
+listed file's size and change time. When the tree differs from the start
+on two looks in a row, it stops the command and answers `tree-changed` at
+once. A change to an ignored file (build output, `node_modules`) does not
+stop it, and neither does a change seen on one look only.
+Before it stops the command, the engine checks the full content
+fingerprint: a touch, a staged file or bytes put back change the look but
+not the content, so the run goes on. The look hashes no file itself
+(`git status` may still read some tracked files to check them), so it stays
+cheap on a large tree; the full fingerprint still decides the verdict. Each
+`git status` has a 5 s limit; if git cannot answer, the run goes on
+unwatched.
+
 ## The Stop hook's time limit
 
 The Claude Code Stop hook runs the declared command for at most
