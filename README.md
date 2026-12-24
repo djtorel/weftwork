@@ -109,8 +109,10 @@ them, then open Claude Code in the project and name a task:
 > Add a README. All ready.
 
 The agent takes it to a pull request that is ready to merge and stops. It
-never merges. End with "All in." instead, and it also merges the pull request
-once the merge gate passes, with no questions.
+never merges. End with "All in." instead, and it also gets the pull request
+merged once the merge gate passes. It still asks first about a
+security-sensitive change, a release, deleting data, or a decision the project
+keeps for you.
 
 ## Skills
 
@@ -120,7 +122,7 @@ that you can end a prompt with.
 | Skill | Say | What it does |
 | --- | --- | --- |
 | `all-ready` | "… All ready." | Takes the task to a pull request that is ready to merge: branch, change, done gate, review, PR, CI. It never merges. |
-| `all-in` | "… All in." | The same, then it merges the pull request when the merge gate passes: green checks, review settled, no change requested, the proven commit. You are not asked. |
+| `all-in` | "… All in." | The same, then the pull request merges when the merge gate passes: green checks, review settled, no change requested, the proven commit. It turns on GitHub auto-merge for that one pull request where the repository allows it and requires CI, and merges it itself elsewhere. It asks you only about what "All in." does not cover ([`docs/ASK.md`](docs/ASK.md)). |
 | `second-opinion` | "Second opinion." | Only the review: read-only reviewers: Codex by default, Gemini Neon then Opus as fallbacks, all three for a sensitive change or a "Full panel"; 3 rounds (5 for a sensitive change). |
 | `pr-it` | "PR it." | Only the pull request, with its Proof and Decisions sections. |
 | `retro` | "Retro." | With `history: local` on, proposes one small, checked fix for the failure that recurs most in your tasks ([`docs/HISTORY.md`](docs/HISTORY.md)). |

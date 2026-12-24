@@ -149,9 +149,15 @@ change, proves it with the Preflight through the engine's done gate, has
 the reviewers review it (at most 3 rounds), opens the pull request with a Proof block
 and a list of the decisions it made alone, and waits for CI. It never merges.
 You read the pull request and merge it. To have it merge too, end the task
-with "All in." instead: the `all-in` skill does the same work, then merges
-once the merge gate passes (green checks, review settled, no change
-requested, the proven commit), without asking you.
+with "All in." instead: the `all-in` skill does the same work, then the pull
+request merges once the merge gate passes (green checks, review settled, no
+change requested, the proven commit). Where the repository allows auto-merge
+and requires CI, GitHub merges it; elsewhere the agent does. It still asks
+you first about a security-sensitive change, a release, deleting data, or a
+decision the project keeps for you.
+
+Neither skill rebases a pull request only because `main` moved, so it needs
+CI once. Two green pull requests can then still break `main` together.
 
 It stops and asks you only on a fixed list of triggers, such as a write
 outside the project, a push to `main`, or a check it cannot make pass

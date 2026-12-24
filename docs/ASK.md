@@ -18,6 +18,7 @@ question that is not asked can do harm that a review cannot undo.
 | Any other effect outside the worktree (another repository, a service, a message); the task's own frames in a design canvas the session is connected to are not one (`docs/DESIGN-LOOP.md`) | The `all-ready` and `all-in` skills |
 | A task or plan too broken or ambiguous to follow | The `all-ready` and `all-in` skills |
 | The task the owner named is blocked: it waits on an owner step (an approval, an answer, a setting) or on work that is not done | The `all-ready` and `all-in` skills |
+| Under `all-in`, a decision that the project reserves for its owner (its `AGENTS.md` or docs say so) | The `all-in` skill |
 | Spend past the budget (the engine answers exhausted) | The engine (`docs/BUDGET.md`) |
 | A change the agent cannot prove, or a check it cannot make pass | The `all-ready` and `all-in` skills |
 
@@ -25,8 +26,11 @@ On a trigger the run ends blocked: the agent writes the handoff
 (`node src/handoff-cli.ts`), runs the engine with `"blocked":"<why>"`,
 opens a draft pull request with the proof and the handoff note, and then
 asks the owner with the question tool. Under `all-in`, merging the task's own
-pull request is not a trigger while its merge gate holds; a gate that cannot
-pass is one, and the pull request stays open and unmerged.
+pull request, or turning on GitHub auto-merge for it, is not a trigger while
+its merge gate holds; a gate that cannot pass is one, and the pull request
+stays open and unmerged, with auto-merge off. "All in" does not answer the
+other triggers: a security-sensitive change, a release or a publish, deleting
+data and a reserved decision still wait for the owner before the merge.
 
 A blocked task is never swapped for another one. When the task the owner
 named waits on the owner or on unfinished work, the agent does what does not

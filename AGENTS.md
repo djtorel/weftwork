@@ -65,7 +65,10 @@ under its own hooks (below).
 5. Review with the `second-opinion` skill (Codex by default, then Gemini Neon,
    then Opus; all three for a sensitive change or "Full panel"; read-only,
    at most 3 rounds, 5 for a sensitive change).
-6. File the PR with the `pr-it` skill, wait for CI, fix real failures. Stop
+6. File the PR with the `pr-it` skill, wait for CI, fix real failures. Being
+   behind `main` is not a reason to rebase: update the branch only when it
+   conflicts, when `main` changed the same code, or when GitHub's rule for
+   the repository requires it (`all-ready`, When to update the branch). Stop
    when it is ready. The owner merges, unless the task said "all in".
 7. Update the backlog: tick the task and add any follow-ups you found.
 
@@ -155,7 +158,8 @@ new code goes. In short:
 
 - Never commit to `main`. Never merge, land or push to `main` without the
   owner's go-ahead. "All in" on a task is the go-ahead to merge its PR once
-  the `all-in` merge gate passes, never to push to `main`. Commit, push a feature branch and open a PR without asking.
+  the `all-in` merge gate passes, or to turn on GitHub auto-merge for that one
+  PR, never to push to `main`. "All ready" never does either. Commit, push a feature branch and open a PR without asking.
 - Ask the owner only when you cannot prove the change, a check cannot pass and
   you cannot fix it, the next step is destructive or outside this repository,
   the goal is ambiguous in a way that changes the result, or another PR makes
