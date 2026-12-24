@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/djtorel/weftwork/compare/v0.9.0...v0.10.0) (2026-12-24)
+
+
+### Features
+
+* **skills:** merge a pull request when it is green, without rebasing it only because main moved ([#164](https://github.com/djtorel/weftwork/issues/164)) ([9607e94](https://github.com/djtorel/weftwork/commit/9607e941c133f5b17f26d1d69b9b48a3499fc26b))
+
 ## [0.9.0](https://github.com/djtorel/weftwork/compare/v0.8.0...v0.9.0) (2026-12-20)
 
 
