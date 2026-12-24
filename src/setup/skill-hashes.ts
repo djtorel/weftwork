@@ -32,6 +32,7 @@ export const shippedSkillTexts: Readonly<Record<string, readonly string[]>> = {
     '23cf353199033b2bbd50e912adabaecf752b2de03eb3e3f0066bb1d89623b4ba',
     '7950388ab1ad9992a930ab3741dbb817158cced4c23ff88b296739c5120443af',
     '354e490aea52c325a1593674704f6f648a1fee9b7d1658346c22df4d3621f84d',
+    'ff66ecb2617656782ec3aa794a7f12aff9f31ba6d29695c876a6ca70a17122f1',
   ],
   'TSTACK-LICENSE': [
     '8095f9a9f97d074131f6a2ce09b952d12c18b36f09f4e5df0517c4e64e82c851',
@@ -55,11 +56,13 @@ export const shippedSkillTexts: Readonly<Record<string, readonly string[]>> = {
     'fa11a3bff3a3f6479085253260f68ebb76780219338dfdaca709dfef26a39a06',
     'a2e493e06353e5a71e2b0c33c15cbc8f26559115156212406af852ed8d6f8031',
     '80cb1aa1e3afcfea48fcf1f0e7348e55eefc0183e1c0fc1817d990ff5360e020',
+    '06d65e1487f5c3fd9471092d9d39edf6126dd8803786c661ff03125eb003571d',
   ],
   'all-in/SKILL.md': [
     'c2db72138ef0f4c9b484e56783752abd5295d01230ac02e42143c4ad389173ee',
     '6f1d587cc9202ae8687a047464f85723e8446e4f28f5c5740c9f3aede907ebc8',
     '9d0d5e48b13b3699f8e1c5d7fcad42ee415acc8a4d639a7393a69aecb72ce956',
+    '56fae69538cdfd69842b05bb6cc6c0e4ea8d544ac8ccc292add6f640102f8589',
   ],
   'second-opinion/SKILL.md': [
     'f6318ad028b3e7fe4319bff9bd01ad272a9cd2ff5fecdef0633d51fa74de95c7',

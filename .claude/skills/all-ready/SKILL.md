@@ -91,10 +91,11 @@ canvas frames above.
    user-facing change. For a UI change, then run
    `echo '{"phase":"after"}' | node src/ui-cli.ts`; the review needs it.
 6. **Review.** Use the `second-opinion` skill. Fix what it finds, prove each fix.
-7. **File.** Rebase onto the latest `main`, run Preflight through the engine
-   again, then get the proof block with the same command string and this
-   session's transcript, so the budget line shows the tokens
-   (`docs/PR-PROOF.md`):
+7. **File.** Fetch, and update the branch only when it needs it (below, When
+   to update the branch). Run Preflight through the engine again (it reuses
+   the pass when nothing changed), then get the proof block with the same
+   command string and this session's transcript, so the budget line shows the
+   tokens (`docs/PR-PROOF.md`):
 
    ```bash
    node -e 'console.log(JSON.stringify({ command: process.argv[1], transcript: process.argv[2] }))' \
@@ -109,6 +110,10 @@ canvas frames above.
    and the output of `node src/decision-cli.ts list` into its Decisions.
    For a UI task, add each design loop's last report (its first lines and
    the record path) to the Proof block.
+   When the branch already has a PR with auto-merge on
+   (`gh pr view <number> --json autoMergeRequest`), turn it off before you
+   push, `gh pr merge <number> --disable-auto`: GitHub leaves it on for the
+   new commit.
    Exit 0: push and open the PR with the `pr-it` skill. Exit 1: the gate
    says draft; fix it and run the engine again, or stop early (below).
 8. **Wait for CI.** `gh pr checks <number> --watch --interval 15`. Fix real
@@ -130,7 +135,9 @@ The PR is ready when all of these hold on its latest commit:
 - `second-opinion` agreed, or the items still disputed are listed in the PR,
   each must-fix with a written dispute and its evidence. A must-fix that is
   open with no dispute makes the PR a draft.
-- The branch is up to date with `main` and GitHub reports it mergeable.
+- GitHub reports it `MERGEABLE`, and the branch needs no update (below).
+  Being behind `main` is fine.
+- Auto-merge is off, unless `all-in` turned it on.
 - For a UI task, the design loop passed, stopped, or had no verdict twice
   in a row, and the PR shows its last report. A design that stopped below
   the pass mark does not make the PR a draft: list the criteria still below
@@ -138,6 +145,26 @@ The PR is ready when all of these hold on its latest commit:
   ceiling too, does not make the PR a draft either: say in Decisions that
   the design was not graded, why, and the record path. The code review
   stays the merge gate.
+
+## When to update the branch
+
+A PR needs CI once. Being behind `main` is not a reason to rebase. Rebase
+onto the latest `main` only when one of these holds:
+
+- **It conflicts with `main`.** `gh pr view <number> --json
+  mergeable,mergeStateStatus` says `CONFLICTING` or `DIRTY`; before there is
+  a PR, `git merge-tree --write-tree origin/main HEAD` exits 1.
+- **`main` changed the same code.** After a `git fetch origin`, this lists
+  the files both sides changed:
+  `comm -12 <(git diff --name-only HEAD...origin/main | sort) <(git diff --name-only origin/main...HEAD | sort)`.
+  Read what `main` changed in them. Update when it changed a function, a
+  section or a rule that you changed too; a shared file alone is no reason.
+- **GitHub requires it.** `mergeStateStatus` is `BEHIND`: this repository's
+  own rule wants the branch up to date.
+
+`UNKNOWN` means GitHub has not worked it out yet: ask again after a few
+seconds. After an update, prove it again: Preflight through the engine, a new
+proof block in the PR, push, and wait for CI.
 
 ## Work that needs the owner
 

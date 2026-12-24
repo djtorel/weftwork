@@ -434,7 +434,7 @@ When the tree has not changed since the last pass of a command, neither
 the Stop hook nor the engine CLI (`weftwork engine`) runs it again. The
 answer is `done` with `reused the pass of <time> on this tree`. So the
 `all-ready` steps that each run Preflight (before the review, in the
-review, after the rebase) run it once while nothing changes in between.
+review, before the pull request) run it once while nothing changes in between.
 Before 0.9.0 the engine CLI ran the command every time: in 863 recorded
 tasks, 18.5% of all gate time (28 h) was a second pass on a tree that had
 already passed. To run the command anyway, add `"fresh": true` to the

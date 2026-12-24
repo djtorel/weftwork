@@ -12,8 +12,10 @@ because a squash merge can carry the PR body into the commit.
 weftwork's research brief R17 (practitioner autonomy) explains why.
 
 `all-in` takes `full-send`'s merge gate and merge onto `all-ready`: it runs
-`all-ready`'s steps, then squash-merges the commit it proved when the gate
-holds. It never uses `--admin` or auto-merge.
+`all-ready`'s steps, then turns on GitHub auto-merge for that one pull
+request, or squash-merges the commit it proved itself where auto-merge is off
+or CI is not a required check. It never uses `--admin`. Neither skill rebases
+only because `main` moved.
 
 `retro` is our own: it reads the report of `node src/history-cli.ts`
 and proposes one small fix for a recurring failure (`docs/HISTORY.md`).
