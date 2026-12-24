@@ -30,7 +30,9 @@ pull request, or turning on GitHub auto-merge for it, is not a trigger while
 its merge gate holds; a gate that cannot pass is one, and the pull request
 stays open and unmerged, with auto-merge off. "All in" does not answer the
 other triggers: a security-sensitive change, a release or a publish, deleting
-data and a reserved decision still wait for the owner before the merge.
+data and a reserved decision still wait for the owner. For these the pull
+request is finished as usual, ready and not a draft, and only the merge waits.
+The act itself (a publish, a deletion) stays a trigger at any time.
 
 A blocked task is never swapped for another one. When the task the owner
 named waits on the owner or on unfinished work, the agent does what does not

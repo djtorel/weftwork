@@ -1,6 +1,6 @@
 ---
 name: all-in
-description: Trigger this if the user says 'all in', even as a closing "All in." after the task. Takes the task to a pull request, then merges it when the merge gate passes, with no interaction. Saying it is the owner's go-ahead to merge this one pull request.
+description: Trigger this if the user says 'all in', even as a closing "All in." after the task. Takes the task to a pull request and gets it merged when the merge gate passes, asking first only about what the owner keeps (security, releases, deleting data, reserved decisions). Saying it is the owner's go-ahead to merge this one pull request.
 ---
 
 # All In
@@ -23,8 +23,9 @@ a publish, deleting data, or anything outside this repository.
 
 ## Ask before the merge
 
-"All in" does not answer these. Do the rest of the work, leave the PR
-unmerged with auto-merge off, and ask (below) when the change:
+"All in" does not answer these. When one applies, finish the PR as
+`all-ready` does, ready and not a draft, with auto-merge off. Only the merge
+waits: ask (below), and merge on a yes. The change:
 
 - is security-sensitive: auth, secrets, permissions, the guard;
 - is a release or a publish, a Release PR included;
@@ -50,6 +51,10 @@ Merge only when all of these hold on the PR's latest commit:
 - Every required check is green, no check is still running, and `gh pr view
   <number> --json mergeStateStatus` says `CLEAN`. With auto-merge, GitHub
   waits for CI instead of you, and only for the required checks.
+- The project's CI ran on this commit and passed: its job is listed in
+  `gh pr checks <number>`. An empty list means that CI has not started, not
+  that it is green. Only a project with no CI at all goes without; say so in
+  the report.
 
 ## Steps
 
@@ -63,22 +68,27 @@ After `all-ready`'s step 7:
      lists the job that runs its tests. Just after a push the list can be
      empty: look again once the checks have started. With no required check,
      `--auto` merges at once, before CI has finished.
+   - Only you push to the branch: no other person, and no bot that commits
+     fixes to it. GitHub would merge their commit without your proof.
    - `mergeStateStatus` is `BLOCKED`, so there is something to wait for. On
      `CLEAN` and `UNSTABLE`, `gh` merges at once, even with `--auto`.
 2. **Let GitHub merge.** When the whole gate holds except for CI, with the
    proof, the review and the PR text finished:
    `gh pr merge <number> --auto --squash --match-head-commit "$(git rev-parse HEAD)"`.
-   Then wait: `gh pr checks <number> --watch --interval 15`, and
-   `gh pr view <number> --json state,mergeStateStatus,autoMergeRequest,reviewDecision`
-   until the state is `MERGED`.
+   Check just before it that `main` has not changed the same code. What lands
+   on `main` after that is a risk the owner accepted. Then look every 15
+   seconds until the state is `MERGED`:
+   `gh pr view <number> --json state,headRefOid,mergeStateStatus,autoMergeRequest,latestReviews,statusCheckRollup`.
    - GitHub checks the pinned commit only when you turn auto-merge on, and
      leaves it on when you push. So before every push, turn it off,
      `gh pr merge <number> --disable-auto`, and check that the PR is still
      `OPEN` with `autoMergeRequest` null. Turn it on again, from step 1, only
      when the new commit has its proof, its review and its PR text.
-   - A failed check, a requested change, or a branch that needs an update
-     (`all-ready`, When to update the branch) is yours to fix: turn
-     auto-merge off, fix it, prove it, push, and go back to step 1.
+   - A failed required check, a requested change, or a `DIRTY` or `BEHIND`
+     branch is yours to fix: turn auto-merge off, fix it, prove it, push, and
+     go back to step 1.
+   - A head commit that is not yours: turn auto-merge off at once, read the
+     commit, prove it, and use step 3.
    - Still open with every required check green: read why (a missing
      approval, an open review thread). What you cannot fix is a gate that
      cannot pass (below).

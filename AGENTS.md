@@ -158,8 +158,10 @@ new code goes. In short:
 
 - Never commit to `main`. Never merge, land or push to `main` without the
   owner's go-ahead. "All in" on a task is the go-ahead to merge its PR once
-  the `all-in` merge gate passes, or to turn on GitHub auto-merge for that one
-  PR, never to push to `main`. "All ready" never does either. Commit, push a feature branch and open a PR without asking.
+  the `all-in` merge gate passes, or, when all of the gate but CI holds, to
+  turn on GitHub auto-merge for that one PR. It is never a go-ahead to push to
+  `main`, and what the skill lists under Ask before the merge still waits for
+  the owner. "All ready" never merges or turns auto-merge on. Commit, push a feature branch and open a PR without asking.
 - Ask the owner only when you cannot prove the change, a check cannot pass and
   you cannot fix it, the next step is destructive or outside this repository,
   the goal is ambiguous in a way that changes the result, or another PR makes

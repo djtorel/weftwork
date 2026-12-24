@@ -154,7 +154,8 @@ onto the latest `main` only when one of these holds:
 - **It conflicts with `main`.** `gh pr view <number> --json
   mergeable,mergeStateStatus` says `CONFLICTING` or `DIRTY`; before there is
   a PR, `git merge-tree --write-tree origin/main HEAD` exits 1.
-- **`main` changed the same code.** This lists the files both sides changed:
+- **`main` changed the same code.** After a `git fetch origin`, this lists
+  the files both sides changed:
   `comm -12 <(git diff --name-only HEAD...origin/main | sort) <(git diff --name-only origin/main...HEAD | sort)`.
   Read what `main` changed in them. Update when it changed a function, a
   section or a rule that you changed too; a shared file alone is no reason.
