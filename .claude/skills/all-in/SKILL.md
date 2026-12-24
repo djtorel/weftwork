@@ -73,11 +73,11 @@ After `all-ready`'s step 7:
    - `mergeStateStatus` is `BLOCKED`, so there is something to wait for. On
      `CLEAN` and `UNSTABLE`, `gh` merges at once, even with `--auto`.
 2. **Let GitHub merge.** When the whole gate holds except for CI, with the
-   proof, the review and the PR text finished:
+   proof, the review and the PR text finished, check once more that `main`
+   has not changed the same code. What lands on `main` after that is a risk
+   the owner accepted. Then turn it on:
    `gh pr merge <number> --auto --squash --match-head-commit "$(git rev-parse HEAD)"`.
-   Check just before it that `main` has not changed the same code. What lands
-   on `main` after that is a risk the owner accepted. Then look every 15
-   seconds until the state is `MERGED`:
+   Look every 15 seconds until the state is `MERGED` or `CLOSED`:
    `gh pr view <number> --json state,headRefOid,mergeStateStatus,autoMergeRequest,latestReviews,statusCheckRollup`.
    - GitHub checks the pinned commit only when you turn auto-merge on, and
      leaves it on when you push. So before every push, turn it off,
@@ -89,6 +89,10 @@ After `all-ready`'s step 7:
      go back to step 1.
    - A head commit that is not yours: turn auto-merge off at once, read the
      commit, prove it, and use step 3.
+   - Open with `autoMergeRequest` null, and you did not turn it off: when a
+     person did (the PR's timeline says who), stop and ask. When GitHub did,
+     go back to step 1.
+   - `CLOSED` and not merged: stop, and report who closed it.
    - Still open with every required check green: read why (a missing
      approval, an open review thread). What you cannot fix is a gate that
      cannot pass (below).
@@ -111,7 +115,9 @@ After `all-ready`'s step 7:
 ## Asking the user
 
 Ask on every trigger in `all-ready`, except a merge of this PR when the gate
-holds, and on each line of Ask before the merge. A gate that cannot pass is a
+holds, and on each line of Ask before the merge. For those lines the PR stays
+ready, in place of the blocked run and the draft that `all-ready` ends a
+trigger with. A gate that cannot pass is a
 trigger: turn auto-merge off, leave the PR open and unmerged, say which line
 fails, and ask with the question tool. An open PR with auto-merge off is one
 that waits for the owner, so never stop with it on. A timeout, an error or no

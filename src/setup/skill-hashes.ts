@@ -62,7 +62,7 @@ export const shippedSkillTexts: Readonly<Record<string, readonly string[]>> = {
     'c2db72138ef0f4c9b484e56783752abd5295d01230ac02e42143c4ad389173ee',
     '6f1d587cc9202ae8687a047464f85723e8446e4f28f5c5740c9f3aede907ebc8',
     '9d0d5e48b13b3699f8e1c5d7fcad42ee415acc8a4d639a7393a69aecb72ce956',
-    '01bd86001d8e708208ea8c9619e43372e591b8eca4caba4c7f959af253b6c65d',
+    '56fae69538cdfd69842b05bb6cc6c0e4ea8d544ac8ccc292add6f640102f8589',
   ],
   'second-opinion/SKILL.md': [
     'f6318ad028b3e7fe4319bff9bd01ad272a9cd2ff5fecdef0633d51fa74de95c7',
