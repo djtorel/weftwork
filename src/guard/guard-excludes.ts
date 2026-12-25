@@ -54,8 +54,9 @@ const pipeReaders = new Set([...bystanders, 'grep', 'egrep', 'fgrep', 'rg']);
  * option and not the value of the word before. */
 type Excluder = { joined: RegExp; option: RegExp; value: RegExp; flags: RegExp };
 
-const inGit = String.raw`(?:/|/\*\*?)?`;
-const git = String.raw`(?:\./|/|\*\*?/)?\.git${inGit}`;
+/** The one value that all but rg match at any depth, and for a folder and a
+ * file alike: in a worktree .git is a file. */
+const git = String.raw`\.git`;
 const excluder = (option: string, value: string, flags: RegExp): Excluder => ({
   joined: new RegExp(`^${option}=${value}$`),
   option: new RegExp(`^${option}$`),
@@ -72,12 +73,10 @@ const excluders = new Map<string, Excluder>([
   ['grep', grepExcluder],
   ['egrep', grepExcluder],
   ['fgrep', grepExcluder],
-  ['rg', excluder('(?:-g|--i?glob)', `!${git}`, /^(?:-[FHINPSUcilnosuvwx]+|--(?:count|files|files-with-matches|hidden|line-number|no-heading|no-ignore))$/)],
+  ['rg', excluder('(?:-g|--i?glob)', String.raw`!(?:\*\*/)?\.git(?:/|/\*\*?)?`, /^(?:-[FHINPSUcilnosuvwx]+|--(?:count|files|files-with-matches|hidden|line-number|no-heading|no-ignore))$/)],
   ['du', excluder('--exclude', git, /^(?:-[abchkmsx]+|--(?:all|bytes|human-readable|summarize|total))$/)],
-  // tar matches against member names, which have no `/` at either end.
-  ['tar', excluder('--exclude', String.raw`(?:\./)?\.git(?:/\*)?`, /^(?:-[cjJptvxz]+|--(?:create|extract|gzip|list|verbose))$/)],
-  // With nothing before the name, the pattern of rsync matches at any depth.
-  ['rsync', excluder('--exclude', String.raw`\.git/?`, /^(?:-[aAcghHlnopPrRtuvxXz]+|--(?:archive|delete|dry-run|progress|stats|verbose))$/)],
+  ['tar', excluder('--exclude', git, /^(?:-[cjJptvxz]+|--(?:create|extract|gzip|list|verbose))$/)],
+  ['rsync', excluder('--exclude', git, /^(?:-[aAcghHlnopPrRtuvxXz]+|--(?:archive|delete|dry-run|progress|stats|verbose))$/)],
 ]);
 
 /** The programs here that can delete files. */

@@ -176,10 +176,10 @@ each(
     "rg -n foo --hidden --glob='!**/.git/*' .",
     'du -sh --exclude=.git .',
     'du --all --exclude .git .',
-    'cd x && tar --exclude=./.git -czf /tmp/a.tgz .',
+    'cd x && tar --exclude=.git -czf /tmp/a.tgz .',
     'tar -czf /tmp/a.tgz --exclude=.git .',
     'tar -c --exclude .git -f a.tar .',
-    "rsync -a --exclude='.git/' src/ dest/",
+    "rsync -a --exclude='.git' src/ dest/",
     'tar --exclude=node_modules --exclude=.git -czf a.tgz -C /srv/x .',
     'rsync -a --delete --exclude .git src/ dest/',
     "find . -type f -not -path './.git/*'",
@@ -252,6 +252,14 @@ each(
     'tar --remove-files -cf x.tar --exclude=.git .',
     'tar --anchored -cf x.tar --exclude=.git .',
     'tar -cf x.tar --exclude=/.git .',
+    // In a worktree .git is a file, and a member name may have no `./`.
+    'rsync -a --delete --exclude=.git/ a/ b/',
+    "rsync -a --delete --exclude='.git/**' a/ b/",
+    'tar -xf a.tar --exclude=./.git',
+    "tar -xf a.tar --exclude='.git/*'",
+    'grep -r tok --exclude-dir=/.git .',
+    'du -a --exclude=./.git .',
+    "rg tok --hidden -g '!./.git'",
     // Anchored at the root of the transfer, so it misses proj/.git.
     'rsync -a --delete --exclude=/.git src/proj dest/',
     // Other filters of rsync can cancel the exclude.
