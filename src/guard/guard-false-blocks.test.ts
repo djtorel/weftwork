@@ -133,7 +133,7 @@ each(
 
 each(
   'a Node body',
-  [js("// a/b.key isn't read\nx = p.key"), js('/* certs/*.key */ x = p.key'), js('x = `id ${p.key}`; y = p.key')],
+  [js("// a/b.key isn't read\nx = p.key"), js('/* certs/*.key */ x = p.key'), js('x = `id ${p.key}\\n`; y = p.key')],
   [
     js("fs.readFileSync('app.p12')"),
     js(`const s=t.replace(/'/g, ""); fs.readFileSync('server.key')`),

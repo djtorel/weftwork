@@ -74,9 +74,10 @@ function nodeStrings(code: string): string[] | null {
     if (code[end] !== quote) return null;
     let text = code.slice(start, end);
     if (quote === '`' && text.includes('${')) {
-      // An escaped `\${` is text, so no escape stands beside a field.
+      // An escaped `\${` is text and not a field.
+      if (text.includes('\\$')) return null;
       text = text.replace(/\$\{[A-Za-z_$][\w$.]*\}/g, ' ');
-      if (text.includes('${') || text.includes('\\')) return null;
+      if (text.includes('${')) return null;
     }
     strings.push(text);
     token.lastIndex = end + 1;
