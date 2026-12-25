@@ -45,7 +45,7 @@ function pythonStrings(code: string): string[] | null {
     while (end < code.length && !code.startsWith(quote, end) && (quote.length === 3 || code[end] !== '\n')) end += code[end] === '\\' ? 2 : 1;
     if (!code.startsWith(quote, end)) return null;
     let text = code.slice(start, end);
-    if (/[ft]/i.test(match.groups?.['prefix'] ?? '')) {
+    if (/^(?:[ft]r?|r[ft])$/i.test(match.groups?.['prefix'] ?? '')) {
       // Python 3.12 allows the same quote, and a comment, inside the braces, so
       // only plain fields are read: no brace in a brace and no `{{`.
       if (/[{}]/.test(text.replace(/\{(?:[^{}#'"\\]|'[^{}#'\\]*'|"[^{}#"\\]*")+\}/g, ''))) return null;
@@ -72,8 +72,12 @@ function nodeStrings(code: string): string[] | null {
     let end = start;
     while (end < code.length && code[end] !== quote && (quote === '`' || code[end] !== '\n')) end += code[end] === '\\' ? 2 : 1;
     if (code[end] !== quote) return null;
-    const text = code.slice(start, end).replace(quote === '`' ? /\$\{[A-Za-z_$][\w$.]*\}/g : /$^/, '');
-    if (quote === '`' && text.includes('${')) return null;
+    let text = code.slice(start, end);
+    if (quote === '`' && text.includes('${')) {
+      // An escaped `\${` is text, so no escape stands beside a field.
+      text = text.replace(/\$\{[A-Za-z_$][\w$.]*\}/g, ' ');
+      if (text.includes('${') || text.includes('\\')) return null;
+    }
     strings.push(text);
     token.lastIndex = end + 1;
   }

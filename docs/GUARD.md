@@ -240,9 +240,10 @@ only when the Stop hook is live and the guard is not `not registered` or
     only list, and every test must hold: with `-delete`, `-exec` or another
     action, `-o` or a parenthesis there is no exemption. Its value is
     `*/.git/*`, or `./.git/*` when `find` starts from `.` alone, since
-    `./.git` does not leave out what is in it. `rsync` may hold only common
-    flags and plain excludes: another filter can cancel the exclude, and
-    `--delete-excluded` deletes what it names.
+    `./.git` does not leave out what is in it. `rsync` and `tar` may hold only
+    common options and plain excludes, and the value is one that surely
+    matches (`.git`): another option can cancel the exclude or delete
+    files (`--filter`, `--delete-excluded`, `--remove-files`).
 - **Any other tool** is allowed. An input the guard cannot read is blocked.
 
 A block exits 2, and Claude Code shows the agent the reason. Exit 2 blocks

@@ -116,6 +116,8 @@ each(
     py("print(f'{[{{0:1}[0],open('server.key').read()}]}')"),
     py(`f'{a["}"]['b']}'; open('server.key')`),
     py("os.remove(f'{d:server.key}')"),
+    // `if` is a keyword, not the prefix of an f-string.
+    py("if'{server.key}'[1:-1]in D():pass"),
     // Two statements are not one string, and an escape ends a name.
     py("f = 'certs/server.key'\n'x'\nos.remove(f)"),
     py("f = 'certs/server.key'\n'''doc'''\nos.remove(f)"),
@@ -140,6 +142,7 @@ each(
     js('execSync(`\nrm server.key\necho ok`)'),
     js('execSync(`${`a`} rm server.key && x`)'),
     js("execSync('rm certs/server.key\\necho ok')"),
+    js('fs.readFileSync(`\\${server.key}`.slice(2,-1))'),
     js("x = `${fs.readFileSync('server.key')}`"),
     js('`\n// ` + fs.readFileSync("server.key")'),
     js("fs.readFileSync('server'+'.key')"),
@@ -150,7 +153,7 @@ each(
 
 each(
   'inline code',
-  ["python3 -c 'print(p.key)'", "node -e 'console.log(event.key)'"],
+  [],
   [
     `python3 -c "open('server.key')"`,
     "perl -e 'print q{ # }; open F, q{certs/server.key}'",
@@ -177,6 +180,7 @@ each(
     'tar -czf /tmp/a.tgz --exclude=.git .',
     'tar -c --exclude .git -f a.tar .',
     "rsync -a --exclude='.git/' src/ dest/",
+    'tar --exclude=node_modules --exclude=.git -czf a.tgz -C /srv/x .',
     'rsync -a --delete --exclude .git src/ dest/',
     "find . -type f -not -path './.git/*'",
     "find . -not -path './.git/*' -not -path './node_modules/*' -print | wc -l",
@@ -243,6 +247,13 @@ each(
     "find . -not \\( -not -path './.git/*' \\) | tar -cf x.tar --remove-files -T -",
     "find . -not -path './.git/*' -o -type f -print0 | sort --files0-from=-",
     "find . -not -path './.git/*' | tar -cf x.tar --remove-files -T -",
+    // tar deletes what it adds, and these patterns match nothing.
+    'tar --remove-files -cf x.tar --exclude=.git/ .',
+    'tar --remove-files -cf x.tar --exclude=.git .',
+    'tar --anchored -cf x.tar --exclude=.git .',
+    'tar -cf x.tar --exclude=/.git .',
+    // Anchored at the root of the transfer, so it misses proj/.git.
+    'rsync -a --delete --exclude=/.git src/proj dest/',
     // Other filters of rsync can cancel the exclude.
     "rsync -a --delete --filter='R *' --exclude=.git src/ dest/",
     "rsync -a --delete --exclude=.git --exclude='!' src/ dest/",

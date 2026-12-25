@@ -74,26 +74,32 @@ const excluders = new Map<string, Excluder>([
   ['fgrep', grepExcluder],
   ['rg', excluder('(?:-g|--i?glob)', `!${git}`, /^(?:-[FHINPSUcilnosuvwx]+|--(?:count|files|files-with-matches|hidden|line-number|no-heading|no-ignore))$/)],
   ['du', excluder('--exclude', git, /^(?:-[abchkmsx]+|--(?:all|bytes|human-readable|summarize|total))$/)],
-  ['tar', excluder('--exclude', git, /^(?:-[cjJptvxz]+|--(?:create|extract|gzip|list|verbose))$/)],
-  // rsync matches a pattern against names without `./`.
-  ['rsync', excluder('--exclude', String.raw`(?:/|\*\*?/)?\.git${inGit}`, /^(?:-[aAcghHlnopPrRtuvxXz]+|--(?:archive|delete|dry-run|progress|stats|verbose))$/)],
+  // tar matches against member names, which have no `/` at either end.
+  ['tar', excluder('--exclude', String.raw`(?:\./)?\.git(?:/\*)?`, /^(?:-[cjJptvxz]+|--(?:create|extract|gzip|list|verbose))$/)],
+  // With nothing before the name, the pattern of rsync matches at any depth.
+  ['rsync', excluder('--exclude', String.raw`\.git/?`, /^(?:-[aAcghHlnopPrRtuvxXz]+|--(?:archive|delete|dry-run|progress|stats|verbose))$/)],
 ]);
 
-/** True when rsync has only flags that take no value and excludes of plain
- * names. Another filter (`--filter`, `--include`, `--exclude='!'`) can cancel
- * the exclude, and `--delete-excluded` deletes what it names. */
-function isPlainRsync(args: Word[], { flags }: Excluder): boolean {
+/** The programs here that can delete files. */
+const canDelete = new Set(['rsync', 'tar']);
+/** Options of tar that take a value and change no exclude. */
+const tarValueFlags = /^(?:-[cjJptvxz]*[fC]|--(?:file|directory)(?:=.*)?)$/;
+
+/** True when rsync or tar has only options known here and excludes of plain
+ * names. Another filter (`--filter`, `--exclude='!'`, `--anchored`) can cancel
+ * the exclude; `--delete-excluded` and `--remove-files` delete. */
+function hasKnownOptions(program: string, args: Word[], { flags }: Excluder): boolean {
   const plainName = /^[\w.*/][\w.*/-]*$/;
   return args.every(({ value }, i) => {
     if (value === '--exclude') return plainName.test(args[i + 1]?.value ?? '');
     if (value.startsWith('--exclude=')) return plainName.test(value.slice('--exclude='.length));
-    return !value.startsWith('-') || flags.test(value);
+    return !value.startsWith('-') || flags.test(value) || (program === 'tar' && tarValueFlags.test(value));
   });
 }
 
 function excludeValues(program: string, args: Word[]): Word[] {
   const rules = excluders.get(program);
-  if (rules === undefined || (program === 'rsync' && !isPlainRsync(args, rules))) return [];
+  if (rules === undefined || (canDelete.has(program) && !hasKnownOptions(program, args, rules))) return [];
   const found: Word[] = [];
   let isOption = true;
   /** tar has an old style whose first word takes the next ones as values. */
