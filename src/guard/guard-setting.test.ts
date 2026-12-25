@@ -9,14 +9,14 @@ import { resolveGuard } from './guard-setting.ts';
 const file = (text: string, path = '/repo/weftwork.yaml') => ({ path, text });
 
 test('AC-e10s01-05 no file, or no guard mapping: no extra paths', () => {
-  assert.deepEqual(resolveGuard({ user: null, repo: null }), { ok: true, protected: [] });
-  assert.deepEqual(resolveGuard({ user: null, repo: file('---\nreview:\n  max_rounds: 2\n') }), { ok: true, protected: [] });
+  assert.deepEqual(resolveGuard({ user: null, repo: null }), { ok: true, protected: [], writable: [] });
+  assert.deepEqual(resolveGuard({ user: null, repo: file('---\nreview:\n  max_rounds: 2\n') }), { ok: true, protected: [], writable: [] });
 });
 
 test('AC-e10s01-06 the user file and the repository file both add paths', () => {
   const user = file("---\nguard:\n  protected: ['.claude/skills/']\n", '/home/u/.config/weftwork/config.yaml');
   const repo = file("---\nguard:\n  protected: ['docs/security/', '*.sqlite']\n");
-  assert.deepEqual(resolveGuard({ user, repo }), { ok: true, protected: ['.claude/skills/', 'docs/security/', '*.sqlite'] });
+  assert.deepEqual(resolveGuard({ user, repo }), { ok: true, protected: ['.claude/skills/', 'docs/security/', '*.sqlite'], writable: [] });
 });
 
 for (const [name, text, error] of [

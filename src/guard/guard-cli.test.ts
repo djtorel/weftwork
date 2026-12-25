@@ -5,8 +5,8 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { cliEnv } from '../claude/hook-cli-test-helpers.ts';
 import { ledgerPath, readLedger } from '../engine/ledger.ts';
 import { cleanupTempDirs, makeTempDir, makeTestRepo } from '../test-support/test-helpers.ts';
@@ -84,6 +84,31 @@ test('AC-e10s01-10 the hook blocks a path from guard.protected, and a guard sett
   const bad = runGuard(toolInput(repo, 'Bash', { command: 'npm test' }), repo);
   assert.equal(bad.status, 2, bad.stderr);
   assert.match(bad.stderr, /guard\.allow is not a known key/);
+});
+
+test('the hook opens a guard.writable folder of the user file only, and a folder it refuses blocks every call', () => {
+  const repo = makeTestRepo();
+  const env = { HOME: makeTempDir(), XDG_CONFIG_HOME: makeTempDir(), TMPDIR: makeTempDir() };
+  const userFile = join(env.XDG_CONFIG_HOME, 'weftwork', 'config.yaml');
+  mkdirSync(dirname(userFile));
+  const setting = (folder: string) => `---\nguard:\n  writable: ['${folder}']\n`;
+  const write = (path: string) => runGuard(toolInput(repo, 'Write', { file_path: path, content: 'x' }), repo, env);
+  const target = join(env.HOME, '.cache', 'app', 'a.py');
+  assert.equal(write(target).status, 2, 'the default');
+  writeFileSync(userFile, setting('~/.cache/app'));
+  const allowed = write(target);
+  assert.equal(allowed.status, 0, allowed.stderr);
+  assert.equal(write(join(env.HOME, '.cache', 'a.py')).status, 2);
+  assert.equal(write(userFile).status, 2);
+  writeFileSync(userFile, setting('~/'));
+  const home = runGuard(toolInput(repo, 'Bash', { command: 'npm test' }), repo, env);
+  assert.equal(home.status, 2);
+  assert.match(home.stderr, /guard\.writable ~\/ is the home folder/);
+  writeFileSync(userFile, '---\n');
+  writeFileSync(join(repo, 'weftwork.yaml'), setting('~/.cache/app'));
+  const fromRepo = write(target);
+  assert.equal(fromRepo.status, 2);
+  assert.match(fromRepo.stderr, /read from the user file only/);
 });
 
 test('AC-e11s04-10 the hook blocks a push to main and a write outside the worktree, and logs each', async () => {

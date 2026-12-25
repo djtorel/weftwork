@@ -13,7 +13,8 @@
 // triggers, a file write outside the worktree and a push to main (docs/ASK.md).
 //
 // e10s01: the owner's `guard.protected` adds to the protected-paths list. A
-// setting file the guard cannot use blocks every call it watches.
+// setting file the guard cannot use blocks every call it watches. The owner's
+// `guard.writable` opens folders outside the worktree.
 //
 // Each block is a guard line in the ledger. A failed log write does not turn a
 // block into an allow; the reason says the log failed.
@@ -32,6 +33,7 @@ import {
 import { guardCall, guardPaths } from './guard/guard.ts';
 import { loadGuard } from './guard/guard-setting.ts';
 import { guardWorktree } from './guard/guard-worktree.ts';
+import { writableFolders } from './guard/guard-writable.ts';
 import { appendGuard, weftworkDir } from './engine/ledger.ts';
 
 /** The guard gives up and blocks this long after its start. The host's
@@ -71,10 +73,14 @@ async function run(): Promise<HookOutput> {
   const input = parse(text.text);
   if (!input.ok) return blockStop('unreadable hook input: input is not JSON');
   const setting = await loadGuard(dir.dir, process.env);
-  if (!setting.ok) return blockStop(`the guard setting cannot be used, so the guard blocks every call it watches until the owner fixes it: ${setting.error}`);
+  const unusable = 'the guard setting cannot be used, so the guard blocks every call it watches until the owner fixes it';
+  if (!setting.ok) return blockStop(`${unusable}: ${setting.error}`);
   const engineDir = await weftworkDir(dir.dir);
-  const worktree = await guardWorktree(dir.dir, process.env);
-  const answer = guardCall(input.value, guardPaths(dir.dir, engineDir, process.env, setting.protected), worktree);
+  const paths = guardPaths(dir.dir, engineDir, process.env, setting.protected);
+  const writable = writableFolders(setting.writable, paths, process.env);
+  if (!writable.ok) return blockStop(`${unusable}: ${writable.error}`);
+  const worktree = await guardWorktree(dir.dir, process.env, writable.folders);
+  const answer = guardCall(input.value, paths, worktree);
   if (!answer.block) return allow;
   const entry = { guard: 'blocked' as const, tool: answer.tool, target: answer.target };
   const logged = engineDir === null ? null : await appendGuard(join(engineDir, 'ledger.jsonl'), entry, new Date());

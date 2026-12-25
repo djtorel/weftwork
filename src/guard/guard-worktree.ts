@@ -54,8 +54,9 @@ async function readRefs(cwd: string): Promise<Refs | null> {
 }
 
 /** The worktree that holds `dir`, or null outside a git repository: then the
- * ask triggers are off and the guard protects its own paths only. */
-export async function guardWorktree(dir: string, env: NodeJS.ProcessEnv): Promise<Worktree | null> {
+ * ask triggers are off and the guard protects its own paths only. `writable`
+ * is the owner's folders, checked and resolved (guard-writable.ts). */
+export async function guardWorktree(dir: string, env: NodeJS.ProcessEnv, writable: readonly string[] = []): Promise<Worktree | null> {
   let root: string;
   try {
     root = (await repositoryRoot(dir)).toString('utf8');
@@ -67,5 +68,5 @@ export async function guardWorktree(dir: string, env: NodeJS.ProcessEnv): Promis
   const refs = await readRefs(dir);
   const temp = [env.TMPDIR, tmpdir()].filter((path): path is string => typeof path === 'string' && path !== '');
   const backlog = common === null ? [] : [join(common, 'weftwork', 'BACKLOG.md')];
-  return { root, allowed: [...temp, ...backlog], branch: branch.ok ? branch.branch : null, refs };
+  return { root, allowed: [...temp, ...backlog], writable, branch: branch.ok ? branch.branch : null, refs };
 }
