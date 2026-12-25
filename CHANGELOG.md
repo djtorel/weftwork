@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/djtorel/weftwork/compare/v0.10.0...v0.11.0) (2026-12-25)
+
+
+### Features
+
+* **guard:** stop blocking code properties and exclude options, and let the owner open scratch folders ([#166](https://github.com/djtorel/weftwork/issues/166)) ([f83dbc9](https://github.com/djtorel/weftwork/commit/f83dbc9bd76a18fafd08b86f6523dd259ebc9fa3))
+
 ## [0.10.0](https://github.com/djtorel/weftwork/compare/v0.9.0...v0.10.0) (2026-12-24)
 
 
