@@ -22,7 +22,7 @@
 // the path from the project root, or the whole path outside it; Bash by each
 // path-like word of the command, the same known-partial text match.
 import { lstatSync, readlinkSync, realpathSync } from 'node:fs';
-import { basename, dirname, join, matchesGlob, resolve, sep } from 'node:path';
+import { isAbsolute, join, matchesGlob, parse, resolve, sep } from 'node:path';
 import { userSettingPath } from '../engine/budget.ts';
 import { userSettingsPath } from '../claude/claude-settings-file.ts';
 import { isReadOnlyBash, protectedExtensionWord, weftworkHelpProgram } from './guard-bash.ts';
@@ -189,22 +189,34 @@ export function guardPaths(project: string, engineDir: string | null, env: NodeJ
 
 /** `path` with every symlink in it resolved, one whose target does not exist
  * yet too: a write through it creates the target. The part that does not exist
- * is kept as written, under its resolved parent. `links` ends a loop, which no
- * write can pass either. */
-export function canonical(path: string, links = 40): string {
+ * is kept as written. The path is walked name by name, as the system does, so
+ * a `..` in a target counts from where the links before it lead. A loop ends
+ * after 40 links; no write can pass it either. */
+export function canonical(path: string): string {
   try {
     return realpathSync(path);
   } catch {
-    const parent = dirname(path);
-    if (parent === path) return path;
-    const here = join(canonical(parent, links), basename(path));
-    let target: string;
-    try {
-      target = readlinkSync(here);
-    } catch {
-      return here;
+    const { root } = parse(path);
+    const names = path.slice(root.length).split(sep);
+    let here = root;
+    let links = 0;
+    for (let name = names.shift(); name !== undefined; name = names.shift()) {
+      const next = join(here, name);
+      let target: string | null = null;
+      try {
+        if (name !== '' && name !== '.' && name !== '..' && links < 40) target = readlinkSync(next);
+      } catch {
+        // Not a link, or not there yet.
+      }
+      if (target === null) {
+        here = next;
+        continue;
+      }
+      links += 1;
+      if (isAbsolute(target)) here = parse(target).root;
+      names.unshift(...target.split(sep));
     }
-    return links === 0 ? here : canonical(resolve(dirname(here), target), links - 1);
+    return here;
   }
 }
 

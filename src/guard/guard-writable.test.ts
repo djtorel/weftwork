@@ -102,6 +102,15 @@ test('a symlink whose target does not exist yet is followed, in a writable folde
   symlinkSync(join(outside, 'new', 'x.md'), join(f.scratch, 'dangling'));
   symlinkSync(join(outside, 'x.md'), join(f.root, 'dangling'));
   symlinkSync('./new.md', join(f.root, 'inside'));
+  // `..` in a target counts from where the folder link before it leads.
+  mkdirSync(join(outside, 'sub'));
+  mkdirSync(join(f.root, '.git', 'refs'), { recursive: true });
+  symlinkSync(join(outside, 'sub'), join(f.scratch, 'dir'));
+  symlinkSync('dir/../new.md', join(f.scratch, 'up'));
+  symlinkSync('.git/refs', join(f.root, 'dir'));
+  symlinkSync('dir/../hooks/pre-commit', join(f.root, 'up'));
+  assert.equal(f.isBlocked(join(f.scratch, 'up'), [f.scratch]), true);
+  assert.equal(f.isBlocked(join(f.root, 'up'), []), true);
   symlinkSync('loop', join(f.scratch, 'loop'));
   assert.equal(f.isBlocked(join(f.scratch, 'dangling'), [f.scratch]), true);
   assert.equal(f.isBlocked(join(f.root, 'dangling'), [f.scratch]), true);

@@ -7,15 +7,17 @@
 type Word = { value: string; start: number; end: number };
 
 /** A literal word: plain characters and quoted text with nothing to expand,
- * or one of `\(`, `\)`, `\!` and `!`. */
-const literalWord = /(?:[\w./,:@%+=-]|'[^'\n]*'|"[^"$`\\!\n]*")+(?![^\s|&])|\\[()!](?!\S)|!(?!\S)/y;
+ * or `!` alone. */
+const literalWord = /(?:[\w./,:@%+=-]|'[^'\n]*'|"[^"$`\\!\n]*")+(?![^\s|&])|\\?!(?!\S)/y;
 const separator = /&&|\|(?![|&])/y;
 const quiet = /2>\/dev\/null(?!\S)|2>&1(?!\S)/y;
 
-/** The simple commands of `command`, or null when it is not of the shape. */
+/** The simple commands of `command`, or null when it is not of the shape: a
+ * word the shell would expand, or a pipe into a program not in `pipeReaders`. */
 function plainCommands(command: string): Word[][] | null {
   const text = command.trimEnd();
   const commands: Word[][] = [[]];
+  const piped = new Set<Word[]>();
   let at = 0;
   const read = (pattern: RegExp) => {
     pattern.lastIndex = at;
@@ -26,8 +28,11 @@ function plainCommands(command: string): Word[][] | null {
   while (at < text.length) {
     const start = at;
     if (read(/ +/y) !== undefined || read(quiet) !== undefined) continue;
-    if (read(separator) !== undefined) {
-      commands.push([]);
+    const joint = read(separator);
+    if (joint !== undefined) {
+      const words: Word[] = [];
+      commands.push(words);
+      if (joint === '|') piped.add(words);
       continue;
     }
     const raw = read(literalWord);
@@ -35,11 +40,13 @@ function plainCommands(command: string): Word[][] | null {
     const value = raw.startsWith('\\') ? raw.slice(1) : raw.replace(/'([^']*)'|"([^"]*)"/g, '$1$2');
     commands.at(-1)?.push({ value, start, end: at });
   }
-  return commands;
+  return [...piped].every(([program]) => pipeReaders.has(program?.value ?? '')) ? commands : null;
 }
 
 /** Programs that may stand beside the one with the option. */
 const bystanders = new Set(['cd', 'cut', 'head', 'sort', 'tail', 'uniq', 'wc']);
+/** Programs that may read a pipe: none that takes a list of files to change. */
+const pipeReaders = new Set([...bystanders, 'grep', 'egrep', 'fgrep', 'rg']);
 
 /** Per program: its exclude option with the value in the same word, the same
  * option with the value in the next word, that value, and the flags that take
@@ -72,10 +79,21 @@ const excluders = new Map<string, Excluder>([
   ['rsync', excluder('--exclude', String.raw`(?:/|\*\*?/)?\.git${inGit}`, /^(?:-[aAcghHlnopPrRtuvxXz]+|--(?:archive|delete|dry-run|progress|stats|verbose))$/)],
 ]);
 
+/** True when rsync has only flags that take no value and excludes of plain
+ * names. Another filter (`--filter`, `--include`, `--exclude='!'`) can cancel
+ * the exclude, and `--delete-excluded` deletes what it names. */
+function isPlainRsync(args: Word[], { flags }: Excluder): boolean {
+  const plainName = /^[\w.*/][\w.*/-]*$/;
+  return args.every(({ value }, i) => {
+    if (value === '--exclude') return plainName.test(args[i + 1]?.value ?? '');
+    if (value.startsWith('--exclude=')) return plainName.test(value.slice('--exclude='.length));
+    return !value.startsWith('-') || flags.test(value);
+  });
+}
+
 function excludeValues(program: string, args: Word[]): Word[] {
   const rules = excluders.get(program);
-  // rsync --delete-excluded deletes at the destination what it excludes.
-  if (rules === undefined || args.some(({ value }) => value === '--delete-excluded')) return [];
+  if (rules === undefined || (program === 'rsync' && !isPlainRsync(args, rules))) return [];
   const found: Word[] = [];
   let isOption = true;
   /** tar has an old style whose first word takes the next ones as values. */
@@ -100,9 +118,11 @@ function excludeValues(program: string, args: Word[]): Word[] {
 }
 
 /** Tests of find with one value, and words with none. Any other word that
- * starts with `-` (an action that writes or runs) ends the exemption. */
+ * starts with `-`, a parenthesis or `-o` ends the exemption, so that every
+ * test must hold for each path that find lists. */
 const findTests = new Set(['-iname', '-ipath', '-maxdepth', '-mindepth', '-mmin', '-mtime', '-name', '-newer', '-path', '-size', '-type']);
-const findPlain = new Set(['!', '(', ')', '-a', '-and', '-empty', '-not', '-o', '-or', '-print', '-print0', '-xdev']);
+const findPlain = new Set(['!', '-a', '-and', '-empty', '-not', '-xdev']);
+const findPrints = new Set(['-print', '-print0']);
 
 // The values of `-not -path` that leave out what is in .git, for a find that
 // only lists: `*/.git/*`, or `./.git/*` when `.` is its only start.
@@ -120,6 +140,8 @@ function findValues(args: Word[]): Word[] {
       continue;
     }
     const next = args[i + 1];
+    // A print lists what passed the tests before it, so it must come last.
+    if (findPrints.has(value) && next === undefined) break;
     if (!findTests.has(value) || next === undefined) return [];
     const isLeftOut = value === '-path' && negations === 1;
     if (isLeftOut && (next.value === '*/.git/*' || (fromHere && next.value === './.git/*'))) found.push(next);

@@ -113,6 +113,14 @@ each(
     // Nested quotes in an f-string (Python 3.12) and a comment in one.
     py("f'{d['#']}'; open('server.key')"),
     py("f'}}{ {a['#']} }'; open('server.key')"),
+    py("print(f'{[{{0:1}[0],open('server.key').read()}]}')"),
+    py(`f'{a["}"]['b']}'; open('server.key')`),
+    py("os.remove(f'{d:server.key}')"),
+    // Two statements are not one string, and an escape ends a name.
+    py("f = 'certs/server.key'\n'x'\nos.remove(f)"),
+    py("f = 'certs/server.key'\n'''doc'''\nos.remove(f)"),
+    py("os.system('rm server.key\\n')"),
+    py("os.system('rm server.key\\x20x')"),
     py('f"{ # }"\n1}"; open(\'server.key\')'),
     // A carriage return ends a comment, and a coding line changes the text.
     py("# x\ropen('server.key')"),
@@ -131,6 +139,7 @@ each(
     js('execSync(`rm server.key && echo ok`)'),
     js('execSync(`\nrm server.key\necho ok`)'),
     js('execSync(`${`a`} rm server.key && x`)'),
+    js("execSync('rm certs/server.key\\necho ok')"),
     js("x = `${fs.readFileSync('server.key')}`"),
     js('`\n// ` + fs.readFileSync("server.key")'),
     js("fs.readFileSync('server'+'.key')"),
@@ -172,7 +181,8 @@ each(
     "find . -type f -not -path './.git/*'",
     "find . -not -path './.git/*' -not -path './node_modules/*' -print | wc -l",
     "find src docs ! -path '*/.git/*' -name '*.ts' | sort | head",
-    "find . \\( -name '*.ts' -o -name '*.js' \\) -not -path './.git/*' -print",
+    "find . -type f -not -path './.git/*' -print | grep test",
+    'rsync -av --exclude=node_modules --exclude=.git src/ dest/',
   ],
   [
     'grep -rn foo .git',
@@ -228,6 +238,18 @@ each(
     "find . -not -path './.git/*' -fprint out",
     "find . -not -path './.git/*' | xargs rm",
     "find . -path './.git/*' -delete",
+    // -o and a negated group can select what is in .git.
+    "find . -not -path './.git/*' -o -print | tar -cf x.tar --remove-files -T -",
+    "find . -not \\( -not -path './.git/*' \\) | tar -cf x.tar --remove-files -T -",
+    "find . -not -path './.git/*' -o -type f -print0 | sort --files0-from=-",
+    "find . -not -path './.git/*' | tar -cf x.tar --remove-files -T -",
+    // Other filters of rsync can cancel the exclude.
+    "rsync -a --delete --filter='R *' --exclude=.git src/ dest/",
+    "rsync -a --delete --exclude=.git --exclude='!' src/ dest/",
+    "rsync -a --delete --include='*' --exclude=.git src/ dest/",
+    "rsync -a --delete --exclude='+ *' --exclude=.git src/ dest/",
+    'rsync -a -M--delete-excluded --exclude=.git src/ host:dest/',
+    'rsync -aC --delete --exclude=.git src/ dest/',
     "find . ! ! -path './.git/*'",
     "find . -name -not -path './.git/*'",
   ],

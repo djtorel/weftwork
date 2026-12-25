@@ -18,23 +18,26 @@ const runLine = new RegExp(
 const target = String.raw`>>? ?${word}\.(?:(?<py>py)|[cm]?js|ts)`;
 const writeLines = [`cat ${target} ${delimiter}`, `cat ${delimiter} ${target}`].map((line) => new RegExp(`^${before}${line}$`));
 
-const credentialName = /\.(?:key|pem|p12)(?!\w)/;
+/** With nothing about what follows: an escape can end the name. */
+const credentialName = /\.(?:key|pem|p12)/;
 /** Characters that end a line for Python or JavaScript but not for the shell,
  * or that this file does not expect in a script. */
 const oddCharacter = /[^\t\n\x20-\x7e\u00a0-\u2027\u202a-\ud7ff\ue000-\ufefe\u{10000}-\u{10ffff}]/u;
 
 /** The string literals of Python `code`, or null in any doubt. Literals with
- * only space between them are one string, as in Python. */
+ * only space between them may be one string or two, so they are given both
+ * ways. */
 function pythonStrings(code: string): string[] | null {
   // A coding line changes how Python reads the text.
   if (/coding[:=]/.test(code.split('\n', 2).join('\n'))) return null;
   const strings: string[] = [];
   const token = /#[^\n]*|(?<prefix>\b[A-Za-z]{1,2})?(?<quote>'''|"""|'|")|\\\n|\s+|[^]/gy;
-  let joins = false;
+  /** The literals that this one may continue, as one text. */
+  let joined = '';
   for (let match = token.exec(code); match !== null; match = token.exec(code)) {
     const quote = match.groups?.['quote'];
     if (quote === undefined) {
-      joins &&= /^[\s#\\]/.test(match[0]);
+      if (!/^[\s#\\]/.test(match[0])) joined = '';
       continue;
     }
     const start = token.lastIndex;
@@ -43,12 +46,13 @@ function pythonStrings(code: string): string[] | null {
     if (!code.startsWith(quote, end)) return null;
     let text = code.slice(start, end);
     if (/[ft]/i.test(match.groups?.['prefix'] ?? '')) {
-      // Python 3.12 allows the same quote, and a comment, inside the braces.
-      if (/[{}]/.test(text.replace(/\{\{|\}\}/g, '').replace(/\{[^{}#]*\}/g, ''))) return null;
-      text = text.replace(/(?<!\{)\{[A-Za-z_][\w.]*(?:![rsa])?(?::[\w<>^.+%-]*)?\}(?!\})/g, '{}');
+      // Python 3.12 allows the same quote, and a comment, inside the braces, so
+      // only plain fields are read: no brace in a brace and no `{{`.
+      if (/[{}]/.test(text.replace(/\{(?:[^{}#'"\\]|'[^{}#'\\]*'|"[^{}#"\\]*")+\}/g, ''))) return null;
+      text = text.replace(/\{[A-Za-z_][\w.]*(?:![rsa])?(?::[<>^]?\d*)?\}/g, ' ');
     }
-    strings.push(joins ? (strings.pop() ?? '') + text : text);
-    joins = true;
+    joined += text;
+    strings.push(text, joined);
     token.lastIndex = end + quote.length;
   }
   return strings;
@@ -80,7 +84,7 @@ function nodeStrings(code: string): string[] | null {
 function hasOnlyProperties(code: string, isPython: boolean): boolean {
   if (oddCharacter.test(code)) return false;
   const strings = isPython ? pythonStrings(code) : nodeStrings(code);
-  return strings !== null && !strings.some((text) => credentialName.test(text.replace(/\\\n?/g, '')));
+  return strings !== null && !strings.some((text) => credentialName.test(text) || credentialName.test(text.replace(/\\\n?/g, '')));
 }
 
 /** `protectedExtensionWord`, but undefined for a command that is one quoted

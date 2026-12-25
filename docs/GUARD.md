@@ -223,8 +223,8 @@ only when the Stop hook is live and the guard is not `not registered` or
     `uv run`. Then `p.key` in the code, or a path in a comment, does not
     block. A string that holds `.key`, `.pem` or `.p12` ends the exemption,
     but for a plain `{p.key}` in an f-string or `${p.key}` in a template. So
-    does any code the guard cannot split into strings for sure: in Node, a
-    regex or a division. The commands after the heredoc are matched on their
+    does any code the guard cannot split into strings for sure: a nested or
+    doubled brace in an f-string, and in Node a regex or a division. The commands after the heredoc are matched on their
     own, and must hold no `$` or backquote. A plain `cat` that writes the
     heredoc to one `.py`, `.js`, `.mjs`, `.cjs` or `.ts` file counts too,
     when nothing follows it.
@@ -233,14 +233,16 @@ only when the Stop hook is live and the guard is not `not registered` or
     `grep`, `--exclude` of `du`, `tar` and `rsync`, a `!` glob of `rg` (`-g`,
     `--glob`, `--iglob`), and `-not -path` or `! -path` of `find`. The
     command holds only these programs and `cd`, `cut`, `head`, `sort`,
-    `tail`, `uniq` and `wc`, joined by `&&` or `|`, and its words are
-    literal: no variable, substitution, unquoted glob, assignment, function
+    `tail`, `uniq` and `wc`, joined by `&&` or `|`. No pipe leads into
+    `find`, `du`, `tar` or `rsync`. The words are literal: no variable, substitution, unquoted glob, assignment, function
     or redirection but `2>/dev/null` and `2>&1`. The value is `.git` or all
     of it (`.git/`, `**/.git/**`); `.git/hooks` stays a mention. `find` may
-    only list: with `-delete`, `-exec` or another action there is no
-    exemption, and the value is `*/.git/*`, or `./.git/*` when `find` starts
-    from `.` alone, since `./.git` does not leave out what is in it.
-    `rsync --delete-excluded` has no exemption: it deletes what it excludes.
+    only list, and every test must hold: with `-delete`, `-exec` or another
+    action, `-o` or a parenthesis there is no exemption. Its value is
+    `*/.git/*`, or `./.git/*` when `find` starts from `.` alone, since
+    `./.git` does not leave out what is in it. `rsync` may hold only common
+    flags and plain excludes: another filter can cancel the exclude, and
+    `--delete-excluded` deletes what it names.
 - **Any other tool** is allowed. An input the guard cannot read is blocked.
 
 A block exits 2, and Claude Code shows the agent the reason. Exit 2 blocks
