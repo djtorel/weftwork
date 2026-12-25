@@ -21,11 +21,12 @@
 // the owner's `guard.protected` (guard-setting.ts). A file tool is matched by
 // the path from the project root, or the whole path outside it; Bash by each
 // path-like word of the command, the same known-partial text match.
-import { lstatSync, realpathSync } from 'node:fs';
+import { lstatSync, readlinkSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, matchesGlob, resolve, sep } from 'node:path';
 import { userSettingPath } from '../engine/budget.ts';
 import { userSettingsPath } from '../claude/claude-settings-file.ts';
 import { isReadOnlyBash, protectedExtensionWord, weftworkHelpProgram } from './guard-bash.ts';
+import { credentialWord } from './guard-heredoc.ts';
 import { withoutGitExcludes } from './guard-excludes.ts';
 import { pushToMain, type PushContext } from './guard-push.ts';
 import { isRecord } from '../shared/json.ts';
@@ -186,14 +187,24 @@ export function guardPaths(project: string, engineDir: string | null, env: NodeJ
   };
 }
 
-/** `path` with every symlink in it resolved. The part that does not exist yet
- * is kept as written, under its resolved parent. */
-export function canonical(path: string): string {
+/** `path` with every symlink in it resolved, one whose target does not exist
+ * yet too: a write through it creates the target. The part that does not exist
+ * is kept as written, under its resolved parent. `links` ends a loop, which no
+ * write can pass either. */
+export function canonical(path: string, links = 40): string {
   try {
     return realpathSync(path);
   } catch {
     const parent = dirname(path);
-    return parent === path ? path : join(canonical(parent), basename(path));
+    if (parent === path) return path;
+    const here = join(canonical(parent, links), basename(path));
+    let target: string;
+    try {
+      target = readlinkSync(here);
+    } catch {
+      return here;
+    }
+    return links === 0 ? here : canonical(resolve(dirname(here), target), links - 1);
   }
 }
 
@@ -339,7 +350,7 @@ function checkBash(command: unknown, cwd: unknown, guard: GuardPaths, worktree: 
   const needle =
     guard.needles.find((name) => text.includes(name)) ??
     protectedWord(withoutGitExcludes(command), guard, ro?.words ?? null) ??
-    protectedExtensionWord(command);
+    credentialWord(command);
   return needle === undefined
     ? { block: false }
     : blocked('Bash', needle, `the command names ${needle}, which is protected: ${ownerOnly} ${byText}`);

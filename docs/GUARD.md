@@ -213,28 +213,34 @@ only when the Stop hook is live and the guard is not `not registered` or
   inline scripts are not false-blocked while real credential file paths stay
   blocked. A word that starts with the project root is matched
   from the root.
-  A script body is read as code, not as shell, in two more places: a heredoc
-  that a bare `python`, `python3`, `python3.<n>` or `node` reads as its
-  program (also after `VAR=value`, `timeout <time>` or `uv run`), and a
-  heredoc that a plain `cat` writes to one source file (`.py`, `.ts`, `.js`
-  and their variants, `.rs`). In code, `p.key` and an unquoted path in a
-  comment are not paths; a string literal is: `open('server.key')` and
-  `'certs/server.pem'` are blocked. The shell still runs `$(...)` in a
-  heredoc whose delimiter is not quoted, so that part is read as shell. A
-  heredoc with any other reader (`bash`, `ssh`, `cat | sh`, a script file,
-  `./python3`) or with no clear end is read as shell. Only the three
-  extension patterns are matched this way: `.env` or `.git/config` in a
-  script body is blocked as before.
-  `.git` is not a mention when it is only the value of an exclude option
-  (`src/guard/guard-excludes.ts`): `--exclude` and `--exclude-dir` of `grep`,
-  `--exclude` of `du`, `tar` and `rsync`, a `!` glob of `rg` (`-g`, `--glob`,
-  `--iglob`), and `-not -path` or `! -path` of `find`. The value is `.git`
-  or all of it (`.git/`, `./.git/*`, `**/.git/**`), with its globs quoted;
-  `.git/hooks` stays a mention. Any other `.git` in the command still blocks
-  it. `find` counts only when the test holds for all it prints or acts on:
-  not in parentheses, not negated twice, before the first action, and with no
-  `-o` or `,` outside parentheses. `rsync --delete-excluded` does not count,
-  since it deletes what it excludes.
+  Two exemptions take a mention off, and each holds only when the whole
+  command has one known shape. Any other command is matched as above, so a
+  form the guard does not know is blocked, not let through.
+  - **A code property in a heredoc** (`src/guard/guard-heredoc.ts`). The
+    command starts with `python`, `python3`, `python3.<n>` or `node` that
+    reads its program from one heredoc with a quoted delimiter
+    (`<<'EOF'`), after at most `cd <folder> &&`, `timeout <seconds>` or
+    `uv run`. Then `p.key` in the code, or a path in a comment, does not
+    block. A string that holds `.key`, `.pem` or `.p12` ends the exemption,
+    but for a plain `{p.key}` in an f-string or `${p.key}` in a template. So
+    does any code the guard cannot split into strings for sure: in Node, a
+    regex or a division. The commands after the heredoc are matched on their
+    own, and must hold no `$` or backquote. A plain `cat` that writes the
+    heredoc to one `.py`, `.js`, `.mjs`, `.cjs` or `.ts` file counts too,
+    when nothing follows it.
+  - **`.git` as only the value of an exclude option**
+    (`src/guard/guard-excludes.ts`): `--exclude` and `--exclude-dir` of
+    `grep`, `--exclude` of `du`, `tar` and `rsync`, a `!` glob of `rg` (`-g`,
+    `--glob`, `--iglob`), and `-not -path` or `! -path` of `find`. The
+    command holds only these programs and `cd`, `cut`, `head`, `sort`,
+    `tail`, `uniq` and `wc`, joined by `&&` or `|`, and its words are
+    literal: no variable, substitution, unquoted glob, assignment, function
+    or redirection but `2>/dev/null` and `2>&1`. The value is `.git` or all
+    of it (`.git/`, `**/.git/**`); `.git/hooks` stays a mention. `find` may
+    only list: with `-delete`, `-exec` or another action there is no
+    exemption, and the value is `*/.git/*`, or `./.git/*` when `find` starts
+    from `.` alone, since `./.git` does not leave out what is in it.
+    `rsync --delete-excluded` has no exemption: it deletes what it excludes.
 - **Any other tool** is allowed. An input the guard cannot read is blocked.
 
 A block exits 2, and Claude Code shows the agent the reason. Exit 2 blocks
@@ -288,10 +294,8 @@ The Bash match is a known partial guard. It reads text, not intent:
   still can.
 - The protected-paths match on Bash words can still give false positives: a
   word such as `.env` in a commit message blocks the command. Write the
-  message to a file and pass the file. In a script body, a string that ends
-  in a code property (`'returns p.key'`) reads like a file name and blocks, and so
-  does a division without spaces (`total/p` and then the property).
-- A script body can still build a credential path the text does not show
-  (`name + '.key'`), or name one without a folder in a multi-line string.
+  message to a file and pass the file. A `.git` exclude in a longer command
+  (`find ... -exec`, `| xargs`, `n=$(grep ...)`) blocks too; use the Grep or
+  Glob tool.
 - The guard protects only the paths on these lists. It does not stop a
   read of a credential file: Read is not a tool it watches.

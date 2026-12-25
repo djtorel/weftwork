@@ -13,17 +13,12 @@
 // 3. Recognizes a pure help or version call of weftwork, so the path it runs
 //    weftwork from (src/claude-install-cli.ts, .git/weftwork/engine/...,
 //    node_modules/.bin/weftwork) is not taken for a mention.
-// 4. Reads a heredoc as code when Python or Node runs it, or when `cat` writes
-//    it to a source file, and as shell in every other case.
 import { basename } from 'node:path';
 
-/** A heredoc body. When its delimiter is not quoted, the shell expands it. */
-type Heredoc = { body: string; quoted: boolean };
-type OpToken = { kind: 'op'; value: string; redirect: boolean; heredoc?: Heredoc };
-/** `start` and `end` are the word's place in the text, quotes included. */
-export type WordToken = { kind: 'word'; value: string; hasExpansion: boolean; commandSubs: string[]; start: number; end: number };
-type ShellToken = OpToken | { kind: 'comment' } | WordToken;
-type Segment = (OpToken | WordToken)[];
+type ShellToken =
+  | { kind: 'op'; value: string; redirect: boolean }
+  | { kind: 'comment' }
+  | { kind: 'word'; value: string; hasExpansion: boolean; commandSubs: string[] };
 
 const listSeparators = new Set(['&&', '||', ';', '|', '\n']);
 const segmentSeparators = new Set(['&&', '||', '|&', ';', '|', '&', '\n', '(', ')']);
@@ -103,69 +98,12 @@ function readFdRedirect(text: string, start: number): { value: string; end: numb
   return { value: text.slice(start, j + 1), end: j + 1 };
 }
 
-const isHeredocOp = (value: string) => /^\d*<<-?$/.test(value);
-
-/** Read the heredoc body that starts at `start`, up to the line that is only
- * the delimiter. Null when no line is, and when an unquoted body continues a
- * line with a backslash, which can hide or make the closing line. */
-function readHeredoc(text: string, start: number, op: string, delimiter: string, quoted: boolean): { body: string; end: number } | null {
-  let at = start;
-  while (at < text.length) {
-    const newline = text.indexOf('\n', at);
-    const end = newline === -1 ? text.length : newline;
-    const line = text.slice(at, end);
-    if ((op.endsWith('-') ? line.replace(/^\t+/, '') : line) === delimiter) return { body: text.slice(start, at), end };
-    if (!quoted && line.endsWith('\\')) return null;
-    at = end + 1;
-  }
-  return null;
-}
-
 /** Tokenize POSIX-like shell syntax. Returns null on unclosed quotes or
- * malformed escapes so callers can fail closed. A heredoc body goes on its
- * operator; when a heredoc cannot be read for sure, the bodies are read as
- * more shell text. */
-export function tokenizeShell(text: string): ShellToken[] | null {
-  const read = tokenize(text, true);
-  return read.unsure ? tokenize(text, false).tokens : read.tokens;
-}
-
-/** `unsure` is true when `heredocs` is on and a heredoc cannot be read. */
-function tokenize(text: string, heredocs: boolean): { tokens: ShellToken[] | null; unsure: boolean } {
-  const unsure = { tokens: null, unsure: true };
-  const malformed = { tokens: null, unsure: false };
+ * malformed escapes so callers can fail closed. */
+function tokenizeShell(text: string): ShellToken[] | null {
   const tokens: ShellToken[] = [];
-  /** The heredocs whose bodies start after this line. */
-  let pending: { op: OpToken; delimiter: WordToken }[] = [];
   let i = 0;
   while (i < text.length) {
-    if (heredocs) {
-      const last = tokens.at(-1);
-      const before = tokens.at(-2);
-      // `((` is arithmetic, where `<<` is a shift.
-      if (last?.kind === 'op' && last.value === '(' && text[i] === '(') return unsure;
-      if (last?.kind === 'word') {
-        if (before?.kind === 'op' && isHeredocOp(before.value) && pending.at(-1)?.delimiter !== last) {
-          if (last.hasExpansion) return unsure;
-          pending.push({ op: before, delimiter: last });
-        }
-        if (pending.length > 0 && text.slice(last.start, last.end).includes('\n')) return unsure;
-      }
-      if (text[i] === '\n' && pending.length > 0) {
-        let end = i;
-        for (const { op, delimiter } of pending) {
-          const quoted = /['"\\]/.test(text.slice(delimiter.start, delimiter.end));
-          const read = readHeredoc(text, end + 1, op.value, delimiter.value, quoted);
-          if (read === null) return unsure;
-          op.heredoc = { body: read.body, quoted };
-          end = read.end;
-        }
-        pending = [];
-        tokens.push({ kind: 'op', value: '\n', redirect: false });
-        i = end;
-        continue;
-      }
-    }
     const ch = text[i] as string;
     if (ch === ' ' || ch === '\t' || ch === '\r') {
       i += 1;
@@ -206,7 +144,6 @@ function tokenize(text: string, heredocs: boolean): { tokens: ShellToken[] | nul
       continue;
     }
     // Parse one word (combining adjacent quoted and unquoted spans).
-    const start = i;
     let value = '';
     let hasExpansion = false;
     const commandSubs: string[] = [];
@@ -215,7 +152,7 @@ function tokenize(text: string, heredocs: boolean): { tokens: ShellToken[] | nul
       if (c === ' ' || c === '\t' || c === '\r' || c === '\n' || oneCharOps.has(c)) break;
       if (c === "'") {
         const close = text.indexOf("'", i + 1);
-        if (close === -1) return malformed;
+        if (close === -1) return null;
         value += text.slice(i + 1, close);
         i = close + 1;
       } else if (c === '"') {
@@ -223,7 +160,7 @@ function tokenize(text: string, heredocs: boolean): { tokens: ShellToken[] | nul
         while (i < text.length && text[i] !== '"') {
           const dc = text[i] as string;
           if (dc === '\\') {
-            if (i + 1 >= text.length) return malformed;
+            if (i + 1 >= text.length) return null;
             const next = text[i + 1] as string;
             if (next === '\n') {
               i += 2;
@@ -238,14 +175,14 @@ function tokenize(text: string, heredocs: boolean): { tokens: ShellToken[] | nul
           } else if (dc === '$' && text[i + 1] === '(') {
             hasExpansion = true;
             const sub = readDollarParen(text, i);
-            if (sub === null) return malformed;
+            if (sub === null) return null;
             commandSubs.push(sub.body);
             value += text.slice(i, sub.end);
             i = sub.end;
           } else if (dc === '`') {
             hasExpansion = true;
             const sub = readBacktick(text, i);
-            if (sub === null) return malformed;
+            if (sub === null) return null;
             commandSubs.push(sub.body);
             value += text.slice(i, sub.end);
             i = sub.end;
@@ -257,24 +194,24 @@ function tokenize(text: string, heredocs: boolean): { tokens: ShellToken[] | nul
             i += 1;
           }
         }
-        if (i >= text.length) return malformed;
+        if (i >= text.length) return null;
         i += 1;
       } else if (c === '\\') {
-        if (i + 1 >= text.length) return malformed;
+        if (i + 1 >= text.length) return null;
         const next = text[i + 1] as string;
         if (next !== '\n') value += next;
         i += 2;
       } else if (c === '$' && text[i + 1] === '(') {
         hasExpansion = true;
         const sub = readDollarParen(text, i);
-        if (sub === null) return malformed;
+        if (sub === null) return null;
         commandSubs.push(sub.body);
         value += text.slice(i, sub.end);
         i = sub.end;
       } else if (c === '`') {
         hasExpansion = true;
         const sub = readBacktick(text, i);
-        if (sub === null) return malformed;
+        if (sub === null) return null;
         commandSubs.push(sub.body);
         value += text.slice(i, sub.end);
         i = sub.end;
@@ -284,22 +221,9 @@ function tokenize(text: string, heredocs: boolean): { tokens: ShellToken[] | nul
         i += 1;
       }
     }
-    tokens.push({ kind: 'word', value, hasExpansion, commandSubs, start, end: i });
+    tokens.push({ kind: 'word', value, hasExpansion, commandSubs });
   }
-  // A heredoc with no line after it has no body.
-  const isUnread = (token: ShellToken) => token.kind === 'op' && isHeredocOp(token.value) && token.heredoc === undefined;
-  return heredocs && tokens.some(isUnread) ? unsure : { tokens, unsure: false };
-}
-
-/** The simple commands of `tokens`, split at the shell's separators. */
-export function splitSegments(tokens: ShellToken[]): Segment[] {
-  const segments: Segment[] = [[]];
-  for (const token of tokens) {
-    if (token.kind === 'comment') continue;
-    if (token.kind === 'op' && segmentSeparators.has(token.value)) segments.push([]);
-    else segments.at(-1)?.push(token);
-  }
-  return segments.filter((segment) => segment.length > 0);
+  return tokens;
 }
 
 // ---------------------------------------------------------------------------
@@ -513,43 +437,45 @@ function findCredentialSubword(text: string, options: CredentialMatchOptions): s
   return undefined;
 }
 
-/** The first string literal of `code` that is a credential file path (a bare
- * name like `'tls.key'` too) or holds one with a slash. A quote that is not
- * closed (an apostrophe in a comment, a Rust lifetime) opens nothing, and a
- * literal is read again inside, for the literals it holds. */
-function findCredentialLiteral(code: string): string | undefined {
+/** Scan inline code (`node -e`, `python -c`, etc.) for quoted credential file
+ * literals (including bare filenames like `'tls.key'` or `"server.pem"`) as
+ * well as any slash-separated credential path, while ignoring unquoted
+ * property accesses (`event.key`, `p.key`, `drawings?.key`). */
+function findCredentialInCode(code: string): string | undefined {
   let i = 0;
   while (i < code.length) {
-    const quote = code[i] as string;
-    i += 1;
-    if (quote !== "'" && quote !== '"' && quote !== '`') continue;
-    let lit = '';
-    let end = i;
-    while (end < code.length && code[end] !== quote && (code[end] !== '\n' || quote === '`')) {
-      if (code[end] === '\\' && end + 1 < code.length) end += 1;
-      lit += code[end];
-      end += 1;
+    const ch = code[i] as string;
+    if (ch === "'" || ch === '"' || ch === '`') {
+      const quote = ch;
+      let lit = '';
+      let closed = false;
+      i += 1;
+      while (i < code.length) {
+        const c = code[i] as string;
+        if (c === quote) {
+          closed = true;
+          i += 1;
+          break;
+        }
+        if (c === '\n' && quote !== '`') break;
+        if (c === '\\' && i + 1 < code.length) {
+          lit += code[i + 1] as string;
+          i += 2;
+        } else {
+          lit += c;
+          i += 1;
+        }
+      }
+      if (closed) {
+        if (isPlausibleCredentialFile(lit, { requireSlash: false, allowSedExpr: false })) return lit;
+        const nested = findCredentialSubword(lit, { requireSlash: true, allowSedExpr: false });
+        if (nested !== undefined) return nested;
+      }
+      continue;
     }
-    if (code[end] !== quote) continue;
-    if (isPlausibleCredentialFile(lit, { requireSlash: false, allowSedExpr: false })) return lit;
-    const nested = findCredentialSubword(lit, { requireSlash: true, allowSedExpr: false }) ?? findCredentialLiteral(code.slice(i, end));
-    if (nested !== undefined) return nested;
-    i = end + 1;
+    i += 1;
   }
-  return undefined;
-}
-
-/** Scan code (`node -e`, `python -c`, a heredoc) for credential file paths in
- * its string literals, and for any slash-separated one outside a comment,
- * while ignoring property accesses (`event.key`, `p.key`, `drawings?.key`).
- * Python's triple quotes shift how the quotes after them pair, so the text
- * between them is read on its own too. */
-function findCredentialInCode(code: string): string | undefined {
-  for (const part of new Set([code, ...code.split(/'''|"""/)])) {
-    const hit = findCredentialLiteral(part);
-    if (hit !== undefined) return hit;
-  }
-  return findCredentialSubword(code.replace(/(^|\s)(?:#|\/\/\s).*$/gm, '$1'), { requireSlash: true, allowSedExpr: true });
+  return findCredentialSubword(code, { requireSlash: true, allowSedExpr: true });
 }
 
 /** Check a file-role argument: whole word, RHS of `flag=value`, or slash path inside. */
@@ -838,78 +764,6 @@ function checkGitArgs(args: string[]): string | undefined {
 const maxDepth = 4;
 const fallbackOpts: CredentialMatchOptions = { requireSlash: false, allowSedExpr: false };
 
-/** Source files whose language is not shell. */
-const sourceFile = /\.(?:py|[cm]?[jt]s|[jt]sx|rs)$/;
-const pythonFlags = /^-[BEIOPRSbdiqsuv]+$/;
-const nodeFlags = /^--(?:input-type=[a-z-]+|no-warnings|experimental-[a-z-]+)$/;
-const uvValueFlags = new Set(['--with', '--python', '-p', '--project', '--extra', '--group', '--directory']);
-
-/** True when `words` run Python or Node on a program from stdin: a bare
- * `python3` or `node` (after `VAR=value`, `timeout <time>` or `uv run`) with
- * no script file, `-c`, `-m` or option that is not known here. */
-function runsCodeFromStdin(words: string[]): boolean {
-  let at = words.findIndex((word) => !isEnvAssignment(word));
-  if (words[at] === 'timeout' && /^\d+[smhd]?$/.test(words[at + 1] ?? '')) at += 2;
-  if (words[at] === 'uv' && words[at + 1] === 'run') {
-    at += 2;
-    while (words[at]?.startsWith('-')) at += uvValueFlags.has(words[at] as string) ? 2 : 1;
-  }
-  const program = words[at] ?? '';
-  const flags = /^python(?:2|3(?:\.\d+)?)?$/.test(program) ? pythonFlags : program === 'node' ? nodeFlags : null;
-  if (flags === null) return false;
-  const first = words.slice(at + 1).find((word) => !flags.test(word));
-  return first === undefined || first === '-';
-}
-
-/** True when the one heredoc of a simple command is code and never shell: the
- * program that Python or Node reads, or the text that a plain `cat` writes to
- * a source file. */
-function isCodeHeredoc(segment: Segment): boolean {
-  const words: string[] = [];
-  const redirects: { op: string; target: string }[] = [];
-  segment.forEach((token, i) => {
-    const next = segment[i + 1];
-    if (token.kind === 'op') redirects.push({ op: token.value, target: next?.kind === 'word' ? next.value : '' });
-    else if (segment[i - 1]?.kind !== 'op') words.push(token.value);
-  });
-  const [heredoc, ...more] = redirects.filter(({ op }) => isHeredocOp(op));
-  if (heredoc === undefined || more.length > 0 || !/^0?<</.test(heredoc.op)) return false;
-  if (runsCodeFromStdin(words)) return true;
-  const [output, ...others] = redirects.filter((redirect) => redirect !== heredoc);
-  const isToSource = output !== undefined && (output.op === '>' || output.op === '>>') && sourceFile.test(output.target);
-  return words.length === 1 && words[0] === 'cat' && isToSource && others.length === 0;
-}
-
-/** The command substitutions that the shell runs in an unquoted heredoc body,
- * or null when one is not closed. */
-function heredocSubstitutions(body: string): string[] | null {
-  const subs: string[] = [];
-  let i = 0;
-  while (i < body.length) {
-    const isParen = body.startsWith('$(', i);
-    if (!isParen && body[i] !== '`') {
-      i += body[i] === '\\' ? 2 : 1;
-      continue;
-    }
-    const sub = isParen ? readDollarParen(body, i) : readBacktick(body, i);
-    if (sub === null) return null;
-    subs.push(sub.body);
-    i = sub.end;
-  }
-  return subs;
-}
-
-function checkHeredoc({ body, quoted }: Heredoc, isCode: boolean, depth: number): string | undefined {
-  if (!isCode) return protectedExtensionWord(body, depth + 1);
-  const subs = quoted ? [] : heredocSubstitutions(body);
-  if (subs === null) return findCredentialSubword(body, fallbackOpts);
-  for (const sub of subs) {
-    const hit = protectedExtensionWord(sub, depth + 1);
-    if (hit !== undefined) return hit;
-  }
-  return findCredentialInCode(body);
-}
-
 /** The first plausible `*.key`, `*.pem`, or `*.p12` file path in `command`, or
  * undefined when none is found. Fails closed on unclosed quotes or deep nesting. */
 export function protectedExtensionWord(command: string, depth = 0): string | undefined {
@@ -917,16 +771,28 @@ export function protectedExtensionWord(command: string, depth = 0): string | und
   const tokens = tokenizeShell(command);
   if (tokens === null) return findCredentialSubword(command, fallbackOpts);
 
-  for (const segment of splitSegments(tokens)) {
+  const segments: ShellToken[][] = [];
+  let current: ShellToken[] = [];
+  for (const token of tokens) {
+    if (token.kind === 'comment') continue;
+    if (token.kind === 'op' && segmentSeparators.has(token.value)) {
+      if (current.length > 0) segments.push(current);
+      current = [];
+      continue;
+    }
+    current.push(token);
+  }
+  if (current.length > 0) segments.push(current);
+
+  for (const segment of segments) {
     const words: string[] = [];
     let expectingRedirectTarget = false;
     for (const token of segment) {
       if (token.kind === 'op') {
         expectingRedirectTarget = token.redirect;
-        const hit = token.heredoc && checkHeredoc(token.heredoc, isCodeHeredoc(segment), depth);
-        if (hit !== undefined) return hit;
         continue;
       }
+      if (token.kind !== 'word') continue;
       for (const sub of token.commandSubs) {
         const hit = protectedExtensionWord(sub, depth + 1);
         if (hit !== undefined) return hit;

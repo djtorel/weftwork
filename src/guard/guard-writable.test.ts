@@ -96,6 +96,19 @@ test('a protected path in a writable folder stays blocked, and a symlink out of 
   }
 });
 
+test('a symlink whose target does not exist yet is followed, in a writable folder and in the worktree', () => {
+  const f = fixture();
+  const outside = makeTempDir();
+  symlinkSync(join(outside, 'new', 'x.md'), join(f.scratch, 'dangling'));
+  symlinkSync(join(outside, 'x.md'), join(f.root, 'dangling'));
+  symlinkSync('./new.md', join(f.root, 'inside'));
+  symlinkSync('loop', join(f.scratch, 'loop'));
+  assert.equal(f.isBlocked(join(f.scratch, 'dangling'), [f.scratch]), true);
+  assert.equal(f.isBlocked(join(f.root, 'dangling'), [f.scratch]), true);
+  assert.equal(f.isBlocked(join(f.root, 'inside'), []), false);
+  assert.equal(f.isBlocked(join(f.scratch, 'loop'), [f.scratch]), false, 'a loop ends, and the write itself fails');
+});
+
 test('a symlinked writable folder opens the folder it points to', () => {
   const f = fixture();
   const real = makeTempDir();

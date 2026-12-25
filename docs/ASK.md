@@ -133,7 +133,8 @@ project of the user. The rules:
   `guard.writable` there is an error.
 - An entry is an absolute path or `~/<path>`, with no `..`; the list holds 1
   to 100. Symlinks are resolved, in the entry and in the path a tool writes,
-  so a link in the folder that points out of it opens nothing.
+  so a link in the folder that points out of it opens nothing, also when its
+  target does not exist yet. The same holds for a link in the worktree.
 - An entry is refused when it is the home folder or a parent of it, or a path
   the guard protects (`docs/GUARD.md`).
 - Every protected path in the folder stays blocked: git internals, host

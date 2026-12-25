@@ -1,110 +1,145 @@
-// `.git` that is only the value of an exclude option (docs/GUARD.md): grep,
-// rg, du, tar and rsync, and find's `-not -path`. Such a command leaves .git
-// alone, so the word is not a mention of it. Any doubt keeps the mention.
-import { splitSegments, tokenizeShell, type WordToken } from './guard-bash.ts';
+// `.git` that is only the value of an exclude option (docs/GUARD.md). The
+// exemption holds only when the whole command has one known shape: plain
+// programs from a short list, with literal words, joined by `&&` or `|`. Then
+// nothing in it can change what the program is or how it reads its options.
+// Every other command keeps the mention.
 
-/** `.git` or everything in it, at the top or at any depth. */
-const gitGlob = String.raw`(?:\.?/|\*\*?/)?\.git(?:/|/\*\*?|/\*\*/\*)?`;
-const gitValue = new RegExp(`^${gitGlob}$`);
+type Word = { value: string; start: number; end: number };
+
+/** A literal word: plain characters and quoted text with nothing to expand,
+ * or one of `\(`, `\)`, `\!` and `!`. */
+const literalWord = /(?:[\w./,:@%+=-]|'[^'\n]*'|"[^"$`\\!\n]*")+(?![^\s|&])|\\[()!](?!\S)|!(?!\S)/y;
+const separator = /&&|\|(?![|&])/y;
+const quiet = /2>\/dev\/null(?!\S)|2>&1(?!\S)/y;
+
+/** The simple commands of `command`, or null when it is not of the shape. */
+function plainCommands(command: string): Word[][] | null {
+  const text = command.trimEnd();
+  const commands: Word[][] = [[]];
+  let at = 0;
+  const read = (pattern: RegExp) => {
+    pattern.lastIndex = at;
+    const match = pattern.exec(text);
+    if (match !== null) at = pattern.lastIndex;
+    return match?.[0];
+  };
+  while (at < text.length) {
+    const start = at;
+    if (read(/ +/y) !== undefined || read(quiet) !== undefined) continue;
+    if (read(separator) !== undefined) {
+      commands.push([]);
+      continue;
+    }
+    const raw = read(literalWord);
+    if (raw === undefined) return null;
+    const value = raw.startsWith('\\') ? raw.slice(1) : raw.replace(/'([^']*)'|"([^"]*)"/g, '$1$2');
+    commands.at(-1)?.push({ value, start, end: at });
+  }
+  return commands;
+}
+
+/** Programs that may stand beside the one with the option. */
+const bystanders = new Set(['cd', 'cut', 'head', 'sort', 'tail', 'uniq', 'wc']);
 
 /** Per program: its exclude option with the value in the same word, the same
  * option with the value in the next word, that value, and the flags that take
- * no value, so that the option after one is an option and not its value. */
+ * no value. Only after one of those, or after an operand, is a word surely an
+ * option and not the value of the word before. */
 type Excluder = { joined: RegExp; option: RegExp; value: RegExp; flags: RegExp };
 
-const excluder = (names: string, flags: RegExp): Excluder => ({
-  joined: new RegExp(`^--(?:${names})=${gitGlob}$`),
-  option: new RegExp(`^--(?:${names})$`),
-  value: gitValue,
+const inGit = String.raw`(?:/|/\*\*?)?`;
+const git = String.raw`(?:\./|/|\*\*?/)?\.git${inGit}`;
+const excluder = (option: string, value: string, flags: RegExp): Excluder => ({
+  joined: new RegExp(`^${option}=${value}$`),
+  option: new RegExp(`^${option}$`),
+  value: new RegExp(`^${value}$`),
   flags,
 });
 
-const grepExcluder = excluder('exclude|exclude-dir', /^(?:-[EFHILPRchilnoqrsvwxz]+|--(?:count|extended-regexp|files-with-matches|fixed-strings|ignore-case|line-number|recursive|with-filename|word-regexp))$/);
+const grepExcluder = excluder(
+  '--exclude(?:-dir)?',
+  git,
+  /^(?:-[EFHILPRchilnoqrsvwxz]+|--(?:count|extended-regexp|files-with-matches|fixed-strings|ignore-case|line-number|recursive|with-filename|word-regexp))$/,
+);
 const excluders = new Map<string, Excluder>([
   ['grep', grepExcluder],
   ['egrep', grepExcluder],
   ['fgrep', grepExcluder],
-  ['du', excluder('exclude', /^(?:-[abchkmsx]+|--(?:all|bytes|human-readable|summarize|total))$/)],
-  ['tar', excluder('exclude', /^(?:-[cjJptvxz]+|--(?:create|extract|gzip|list|verbose))$/)],
-  ['rsync', excluder('exclude', /^(?:-[aAcghHlnopPrRtuvxXz]+|--(?:archive|delete|dry-run|progress|stats|verbose))$/)],
-  [
-    'rg',
-    {
-      joined: new RegExp(`^(?:--i?glob=|-g)!${gitGlob}$`),
-      option: /^(?:-g|--i?glob)$/,
-      value: new RegExp(`^!${gitGlob}$`),
-      flags: /^(?:-[FHINPSUcilnosuvwx]+|--(?:count|files|files-with-matches|hidden|line-number|no-heading|no-ignore))$/,
-    },
-  ],
+  ['rg', excluder('(?:-g|--i?glob)', `!${git}`, /^(?:-[FHINPSUcilnosuvwx]+|--(?:count|files|files-with-matches|hidden|line-number|no-heading|no-ignore))$/)],
+  ['du', excluder('--exclude', git, /^(?:-[abchkmsx]+|--(?:all|bytes|human-readable|summarize|total))$/)],
+  ['tar', excluder('--exclude', git, /^(?:-[cjJptvxz]+|--(?:create|extract|gzip|list|verbose))$/)],
+  // rsync matches a pattern against names without `./`.
+  ['rsync', excluder('--exclude', String.raw`(?:/|\*\*?/)?\.git${inGit}`, /^(?:-[aAcghHlnopPrRtuvxXz]+|--(?:archive|delete|dry-run|progress|stats|verbose))$/)],
 ]);
 
-/** True when the shell passes the word as it is written: no expansion, and no
- * glob, brace, tilde or escape outside quotes. */
-const isLiteral = (word: WordToken, text: string) =>
-  !word.hasExpansion && !/[*?[{~\\]/.test(text.slice(word.start, word.end).replace(/'[^']*'|"[^"]*"/g, ''));
-
-function excludeOptionWords(words: WordToken[], { joined, option, value, flags }: Excluder): WordToken[] {
-  const found: WordToken[] = [];
-  /** The word before is a complete argument, so this one is an option. */
-  let isFree = true;
-  for (let i = 1; i < words.length; i += 1) {
-    const word = words[i] as WordToken;
-    const next = words[i + 1];
-    if (word.value === '--') break;
-    if (joined.test(word.value)) {
-      found.push(word);
-      isFree = true;
-    } else if (isFree && next !== undefined && option.test(word.value) && value.test(next.value)) {
+function excludeValues(program: string, args: Word[]): Word[] {
+  const rules = excluders.get(program);
+  // rsync --delete-excluded deletes at the destination what it excludes.
+  if (rules === undefined || args.some(({ value }) => value === '--delete-excluded')) return [];
+  const found: Word[] = [];
+  let isOption = true;
+  /** tar has an old style whose first word takes the next ones as values. */
+  let hasTarOperand = false;
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i] as Word;
+    const next = args[i + 1];
+    if (arg.value === '--') break;
+    if (rules.joined.test(arg.value)) {
+      found.push(arg);
+      isOption = true;
+    } else if (isOption && !hasTarOperand && next !== undefined && rules.option.test(arg.value) && rules.value.test(next.value)) {
       found.push(next);
       i += 1;
     } else {
-      isFree = !word.value.startsWith('-') || flags.test(word.value);
+      const isOperand = !arg.value.startsWith('-');
+      hasTarOperand ||= isOperand && program === 'tar';
+      isOption = isOperand || rules.flags.test(arg.value);
     }
   }
   return found;
 }
 
-const findNegations = new Set(['!', '-not']);
-const findActions = /^-(?:delete|exec|execdir|ok|okdir|print|print0|printf|ls|fprint|fprint0|fprintf|fls)$/;
-/** The words of find that start with `-` and take no value. */
-const findFlags = /^-(?:a|and|daystart|depth|empty|mount|xdev)$/;
+/** Tests of find with one value, and words with none. Any other word that
+ * starts with `-` (an action that writes or runs) ends the exemption. */
+const findTests = new Set(['-iname', '-ipath', '-maxdepth', '-mindepth', '-mmin', '-mtime', '-name', '-newer', '-path', '-size', '-type']);
+const findPlain = new Set(['!', '(', ')', '-a', '-and', '-empty', '-not', '-o', '-or', '-print', '-print0', '-xdev']);
 
-/** The values of `-not -path <.git>` that leave `.git` out of all that find
- * prints or acts on: outside parentheses, not negated twice, before the first
- * action, and with no `-o` or `,` outside parentheses. */
-function findNotPathWords(words: WordToken[]): WordToken[] {
-  const found: WordToken[] = [];
-  let depth = 0;
-  let acted = false;
-  for (let i = 1; i < words.length; i += 1) {
-    const { value } = words[i] as WordToken;
-    if (value === '(') depth += 1;
-    else if (value === ')') depth -= 1;
-    else if (findActions.test(value)) acted = true;
-    else if (depth === 0 && (value === '-o' || value === '-or' || value === ',')) return [];
-    const target = words[i + 2];
-    if (depth !== 0 || acted || target === undefined || !findNegations.has(value) || words[i + 1]?.value !== '-path') continue;
-    const before = words[i - 1]?.value ?? '';
-    if (findNegations.has(before) || (before.startsWith('-') && !findFlags.test(before))) continue;
-    if (gitValue.test(target.value)) found.push(target);
+// The values of `-not -path` that leave out what is in .git, for a find that
+// only lists: `*/.git/*`, or `./.git/*` when `.` is its only start.
+function findValues(args: Word[]): Word[] {
+  const found: Word[] = [];
+  let i = args.findIndex(({ value }) => value.startsWith('-') || findPlain.has(value));
+  if (i === -1) return [];
+  const fromHere = i === 1 && args[0]?.value === '.';
+  /** How many negations stand right before this word. */
+  let negations = 0;
+  for (; i < args.length; i += 1) {
+    const { value } = args[i] as Word;
+    if (findPlain.has(value)) {
+      negations = value === '!' || value === '-not' ? negations + 1 : 0;
+      continue;
+    }
+    const next = args[i + 1];
+    if (!findTests.has(value) || next === undefined) return [];
+    const isLeftOut = value === '-path' && negations === 1;
+    if (isLeftOut && (next.value === '*/.git/*' || (fromHere && next.value === './.git/*'))) found.push(next);
+    negations = 0;
+    i += 1;
   }
   return found;
 }
 
 /** `command` with each `.git` blanked that is only the value of an exclude
- * option. A command that cannot be tokenized comes back as it is. */
+ * option, or `command` as it is when it does not have the shape. */
 export function withoutGitExcludes(command: string): string {
+  const commands = plainCommands(command);
+  if (commands === null) return command;
   let text = command;
-  for (const segment of splitSegments(tokenizeShell(command) ?? [])) {
-    const words = segment.filter((token, i): token is WordToken => token.kind === 'word' && segment[i - 1]?.kind !== 'op');
-    // rsync --delete-excluded deletes at the destination what it excludes.
-    if (words.some((word) => word.value === '--delete-excluded')) continue;
-    // Only a bare command name: `./grep` is another program.
-    const program = words[0]?.value ?? '';
-    const rules = excluders.get(program);
-    const found = program === 'find' ? findNotPathWords(words) : rules === undefined ? [] : excludeOptionWords(words, rules);
-    for (const word of found.filter((candidate) => isLiteral(candidate, command))) {
-      text = text.slice(0, word.start) + ' '.repeat(word.end - word.start) + text.slice(word.end);
+  for (const [program, ...args] of commands) {
+    const name = program?.value ?? '';
+    if (name !== 'find' && !excluders.has(name) && !bystanders.has(name)) return command;
+    for (const { start, end } of name === 'find' ? findValues(args) : excludeValues(name, args)) {
+      text = text.slice(0, start) + ' '.repeat(end - start) + text.slice(end);
     }
   }
   return text;
