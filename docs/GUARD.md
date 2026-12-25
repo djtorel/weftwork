@@ -289,7 +289,8 @@ The Bash match is a known partial guard. It reads text, not intent:
 - The protected-paths match on Bash words can still give false positives: a
   word such as `.env` in a commit message blocks the command. Write the
   message to a file and pass the file. In a script body, a string that ends
-  in a code property (`'returns p.key'`) reads like a file name and blocks.
+  in a code property (`'returns p.key'`) reads like a file name and blocks, and so
+  does a division without spaces (`total/p` and then the property).
 - A script body can still build a credential path the text does not show
   (`name + '.key'`), or name one without a folder in a multi-line string.
 - The guard protects only the paths on these lists. It does not stop a

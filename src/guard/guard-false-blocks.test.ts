@@ -121,6 +121,9 @@ test('.git as only the value of an exclude option is allowed, any other mention 
       'grep -rn foo --exclude-dir .git .',
       "grep -rn foo --exclude-dir='.git' --exclude-dir=node_modules src | head -5",
       'grep -rn foo --exclude=.git .',
+      'grep --recursive --line-number --exclude-dir .git foo .',
+      'du --all --human-readable --exclude .git .',
+      'tar --create --gzip --exclude .git --file a.tgz .',
       "rg -n foo --hidden -g '!.git'",
       "rg -n foo --hidden -g '!**/.git/**' .",
       "rg -n foo --hidden --glob='!**/.git/*' .",
@@ -150,6 +153,10 @@ test('.git as only the value of an exclude option is allowed, any other mention 
       './grep --exclude-dir=.git x',
       'GIT_DIR=.git grep --exclude-dir=.git x .',
       'tar -czf /tmp/a.tgz .git',
+      // The option after -C or --directory is its value, so .git is a member.
+      'tar -x -C --exclude .git',
+      'tar --extract --directory --exclude .git',
+      'rsync --rsh --exclude .git src/ dest/',
       'tar --exclude=.git -xf a.tar -C .git',
       'rsync -a src/ .git/ --exclude=.git',
       // --delete-excluded deletes the excluded folder at the destination.

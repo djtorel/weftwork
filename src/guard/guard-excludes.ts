@@ -19,13 +19,13 @@ const excluder = (names: string, flags: RegExp): Excluder => ({
   flags,
 });
 
-const grepExcluder = excluder('exclude|exclude-dir', /^-[EFHILPRchilnoqrsvwxz]+$/);
+const grepExcluder = excluder('exclude|exclude-dir', /^(?:-[EFHILPRchilnoqrsvwxz]+|--(?:count|extended-regexp|files-with-matches|fixed-strings|ignore-case|line-number|recursive|with-filename|word-regexp))$/);
 const excluders = new Map<string, Excluder>([
   ['grep', grepExcluder],
   ['egrep', grepExcluder],
   ['fgrep', grepExcluder],
-  ['du', excluder('exclude', /^-[abchkmsx]+$/)],
-  ['tar', excluder('exclude', /^-[cjJptvxz]+$/)],
+  ['du', excluder('exclude', /^(?:-[abchkmsx]+|--(?:all|bytes|human-readable|summarize|total))$/)],
+  ['tar', excluder('exclude', /^(?:-[cjJptvxz]+|--(?:create|extract|gzip|list|verbose))$/)],
   ['rsync', excluder('exclude', /^(?:-[aAcghHlnopPrRtuvxXz]+|--(?:archive|delete|dry-run|progress|stats|verbose))$/)],
   [
     'rg',

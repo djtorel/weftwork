@@ -103,7 +103,7 @@ test('the hook opens a guard.writable folder of the user file only, and a folder
   writeFileSync(userFile, setting('~/'));
   const home = runGuard(toolInput(repo, 'Bash', { command: 'npm test' }), repo, env);
   assert.equal(home.status, 2);
-  assert.match(home.stderr, /guard\.writable ~\/ is the home folder/);
+  assert.ok(home.stderr.includes(`${userFile}: guard.writable ~/ is the home folder`), home.stderr);
   writeFileSync(userFile, '---\n');
   writeFileSync(join(repo, 'weftwork.yaml'), setting('~/.cache/app'));
   const fromRepo = write(target);
