@@ -63,7 +63,8 @@ a git worktree. Outside a repository they are off.
   outside it stay writable: the temp folder (`$TMPDIR` and Node's
   `os.tmpdir()`, where the session scratchpad is), and the clone's backlog
   `<git common dir>/weftwork/BACKLOG.md`. A write under `~/.claude/` (for
-  example memory) is outside the worktree and is blocked.
+  example memory) is outside the worktree and is blocked. The owner can open
+  more folders (Extra writable folders, below).
 - **A push to main.** The protected branches are `main`, `master`, and
   the default branch of each remote as the clone last saw it: the branch
   that `refs/remotes/<remote>/HEAD` points to (read with
@@ -111,6 +112,42 @@ when the clone has its `refs/remotes/<remote>/HEAD` (`git remote set-head
 main by `git push` with `push.default=upstream`, which the guard does not
 read. The skill text holds these, and GitHub branch protection on
 `main` is the wall behind them.
+
+### Extra writable folders
+
+The owner opens folders outside the worktree, such as a project's scratch
+folder, with `guard.writable` in the user file,
+`$XDG_CONFIG_HOME/weftwork/config.yaml` or `~/.config/weftwork/config.yaml`:
+
+```yaml
+---
+guard:
+  writable:
+    - '~/.cache/my-app'
+```
+
+The list is empty by default, and then nothing changes. It holds for every
+project of the user. The rules:
+
+- Only the user file may set it. A branch can change `weftwork.yaml`, so
+  `guard.writable` there is an error.
+- An entry is an absolute path or `~/<path>`, with no `..`; the list holds 1
+  to 100. Symlinks are resolved, in the entry and in the path a tool writes,
+  so a link in the folder that points out of it opens nothing.
+- An entry is refused when it is the home folder or a parent of it, or a path
+  the guard protects (`docs/GUARD.md`).
+- Every protected path in the folder stays blocked: git internals, host
+  hooks, credential files, the owner's `guard.protected`, and any
+  `weftwork.yaml`, `weftwork/config.yaml`, `.claude/settings.json` or
+  `.claude/settings.local.json`.
+- A wrong or refused entry blocks every call the guard watches, and the
+  reason names it, until the owner fixes it.
+
+A weftwork older than the release that added the key reads it as an unknown
+key and blocks every call. Update weftwork in every project first, then add
+the key. When the entry itself is a symlink, the folder it points to is open,
+and a Bash command can replace a folder with a symlink: the guard does not
+check Bash writes outside the worktree at all.
 
 ## The decision log
 
