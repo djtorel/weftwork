@@ -18,7 +18,7 @@ function fixture() {
   const scratch = makeTempDir();
   const common = join(makeTempDir(), 'weftwork');
   const refs = { protected: ['main', 'master'], local: ['feat/x'], remote: [] };
-  const worktree: Worktree = { root, allowed: [scratch, join(common, 'BACKLOG.md')], branch: 'feat/x', refs };
+  const worktree: Worktree = { root, allowed: [scratch, join(common, 'BACKLOG.md')], writable: [], branch: 'feat/x', refs };
   const paths = guardPaths(root, join(root, '.git', 'weftwork'), { HOME: makeTempDir() });
   return { root, outside, scratch, common, worktree, paths };
 }

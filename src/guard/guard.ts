@@ -21,11 +21,13 @@
 // the owner's `guard.protected` (guard-setting.ts). A file tool is matched by
 // the path from the project root, or the whole path outside it; Bash by each
 // path-like word of the command, the same known-partial text match.
-import { lstatSync, realpathSync } from 'node:fs';
-import { basename, dirname, join, matchesGlob, resolve, sep } from 'node:path';
+import { lstatSync, readlinkSync, realpathSync } from 'node:fs';
+import { isAbsolute, join, matchesGlob, parse, resolve, sep } from 'node:path';
 import { userSettingPath } from '../engine/budget.ts';
 import { userSettingsPath } from '../claude/claude-settings-file.ts';
 import { isReadOnlyBash, protectedExtensionWord, weftworkHelpProgram } from './guard-bash.ts';
+import { credentialWord } from './guard-heredoc.ts';
+import { withoutGitExcludes } from './guard-excludes.ts';
 import { pushToMain, type PushContext } from './guard-push.ts';
 import { isRecord } from '../shared/json.ts';
 
@@ -59,9 +61,11 @@ export type Refs = { protected: string[]; local: string[]; remote: string[] };
 
 /** The worktree an agent works in, for the ask triggers. `allowed` holds the
  * folders and files outside it that stay writable: the temp folder and the
- * clone's backlog. `branch` is the current branch, null on a detached HEAD.
+ * clone's backlog. `writable` holds the owner's folders as `writableFolders`
+ * checked and resolved them (guard-writable.ts). `branch` is the current
+ * branch, null on a detached HEAD.
  * `refs` is null when git could not list the branches. */
-export type Worktree = { root: string; allowed: string[]; branch: string | null; refs: Refs | null };
+export type Worktree = { root: string; allowed: string[]; writable: readonly string[]; branch: string | null; refs: Refs | null };
 
 export type GuardAnswer = { block: false } | { block: true; tool: string; target: string; reason: string };
 
@@ -183,24 +187,46 @@ export function guardPaths(project: string, engineDir: string | null, env: NodeJ
   };
 }
 
-/** `path` with every symlink in it resolved. The part that does not exist yet
- * is kept as written, under its resolved parent. */
-function canonical(path: string): string {
+/** `path` with every symlink in it resolved, one whose target does not exist
+ * yet too: a write through it creates the target. The part that does not exist
+ * is kept as written. The path is walked name by name, as the system does, so
+ * a `..` in a target counts from where the links before it lead. A loop ends
+ * after 40 links; no write can pass it either. */
+export function canonical(path: string): string {
   try {
     return realpathSync(path);
   } catch {
-    const parent = dirname(path);
-    return parent === path ? path : join(canonical(parent), basename(path));
+    const { root } = parse(path);
+    const names = path.slice(root.length).split(sep);
+    let here = root;
+    let links = 0;
+    for (let name = names.shift(); name !== undefined; name = names.shift()) {
+      const next = join(here, name);
+      let target: string | null = null;
+      try {
+        if (name !== '' && name !== '.' && name !== '..' && links < 40) target = readlinkSync(next);
+      } catch {
+        // Not a link, or not there yet.
+      }
+      if (target === null) {
+        here = next;
+        continue;
+      }
+      links += 1;
+      if (isAbsolute(target)) here = parse(target).root;
+      names.unshift(...target.split(sep));
+    }
+    return here;
   }
 }
 
-function isInside(path: string, dir: string): boolean {
+export function isInside(path: string, dir: string): boolean {
   return path === dir || path.startsWith(dir.endsWith(sep) ? dir : dir + sep);
 }
 
 /** True when the resolved `path` is a protected file or inside a protected
  * folder, and not an allowed file, or on the protected-paths list. */
-function isProtected(path: string, paths: GuardPaths): boolean {
+export function isProtected(path: string, paths: GuardPaths): boolean {
   if (paths.allowed.some((file) => canonical(file) === path)) return false;
   if (paths.files.some((file) => canonical(file) === path) || paths.dirs.some((dir) => isInside(path, canonical(dir)))) return true;
   return hitsPattern(namesFrom(path, canonical(paths.root)), paths.patterns);
@@ -221,10 +247,23 @@ const byText =
 const askOwner =
   'Only the owner may do this. Decide another way inside the task, or end the run blocked with a handoff and ask the owner (docs/ASK.md).';
 
-/** Block a write outside the worktree, unless it is an allowed path. */
+/** Setting files that `isProtected` knows only at their own place. In a
+ * `guard.writable` folder they are blocked by name, for a clone kept there. */
+const settingNames: readonly ProtectedPattern[] = [
+  'weftwork.yaml',
+  'weftwork/config.yaml',
+  '.claude/settings.json',
+  '.claude/settings.local.json',
+].map((pattern) => ({ pattern, except: none }));
+
+/** Block a write outside the worktree, unless it is an allowed path or in one
+ * of the owner's writable folders. */
 function checkOutside(tool: string, raw: string, path: string, worktree: Worktree): GuardAnswer {
   if (isInside(path, canonical(worktree.root))) return { block: false };
   if (worktree.allowed.some((allowed) => isInside(path, canonical(allowed)))) return { block: false };
+  if (worktree.writable.some((folder) => isInside(path, folder))) {
+    return hitsPattern(namesFrom(path, null), settingNames) ? blocked(tool, raw, `${raw} is protected: ${ownerOnly}`) : { block: false };
+  }
   return blocked(tool, raw, `${raw} is outside the worktree ${worktree.root}. ${askOwner}`);
 }
 
@@ -322,8 +361,8 @@ function checkBash(command: unknown, cwd: unknown, guard: GuardPaths, worktree: 
   }
   const needle =
     guard.needles.find((name) => text.includes(name)) ??
-    protectedWord(command, guard, ro?.words ?? null) ??
-    protectedExtensionWord(command);
+    protectedWord(withoutGitExcludes(command), guard, ro?.words ?? null) ??
+    credentialWord(command);
   return needle === undefined
     ? { block: false }
     : blocked('Bash', needle, `the command names ${needle}, which is protected: ${ownerOnly} ${byText}`);
