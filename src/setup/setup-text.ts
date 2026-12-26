@@ -208,6 +208,10 @@ const bullets = (lines: string[]): string => lines.map((line) => `- ${line}`).jo
 export function agentsLetter(name: string, report: CheckedReport, answers: Answers): string {
   const parts = [`# ${name}`, 'This file is the project context for every agent host (Claude Code reads it\nthrough the `CLAUDE.md` symlink).', '## About this project', answers.about];
   if (answers.words.length > 0) parts.push('## Words', bullets(answers.words));
+  parts.push(
+    '## Before acting',
+    'Check the paths, skill locations, commands and Git refs you need against the current checkout. Reuse current evidence and group independent lookups. Resolve ambiguity before editing. After an error, identify the missing fact before retrying. Verify the requested result on the final revision.',
+  );
   const commands = resolvedCommands(report);
   if (commands.length > 0) {
     const rows = commands.map((command) => `| ${command.kind}${failsToday(command)} | \`${command.command}\` |`);

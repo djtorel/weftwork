@@ -294,3 +294,16 @@ test('init --stop-hook refuses a setting it cannot use', () => {
   assert.equal(result.ok, false);
   assert.match(result.ok ? '' : result.error, /budget\.stop_hook_timeout_seconds must be an integer from 60 to 86400/);
 });
+
+test('setup teaches agents to resolve stale examples without assuming an offload tool', () => {
+  const p = plan(makeTestRepo({ 'main.go': 'package main\n' }));
+  const text = (path: string) => p.changes.find((entry) => entry.path === path)?.text ?? '';
+  const letter = text('AGENTS.md');
+  const skill = text('.claude/skills/all-ready/SKILL.md');
+  assert.match(letter, /current checkout/);
+  assert.match(letter, /before retrying/);
+  for (const phrase of ['skill', 'git worktree list', 'supported flags', 'Git history', 'artifacts']) {
+    assert.ok(skill.includes(phrase), phrase);
+  }
+  assert.doesNotMatch(letter + skill, /forno run/);
+});

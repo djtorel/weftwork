@@ -51,6 +51,7 @@ export const shippedSkillTexts: Readonly<Record<string, readonly string[]>> = {
     '709cdadc2734b11ccbb8c68a12b102f48cef310a60f515de14354941d2251118',
   ],
   'all-ready/SKILL.md': [
+    '9263f4b8adffa1f80bc8344075c2917ee4e27c1d709196f528d63d9458f76750',
     '3fe0398ad9929b1d5031aaa08d05146e4573086b39fcd9c2a4deda06babadacf',
     'a743086f6b9df98a9f6337f69150486cc71ebad7eb52ac420ac2ebea50fe0ab1',
     'fa11a3bff3a3f6479085253260f68ebb76780219338dfdaca709dfef26a39a06',
