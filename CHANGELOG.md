@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.12.0](https://github.com/djtorel/weftwork/compare/v0.11.0...v0.12.0) (2026-12-26)
+
+
+### Features
+
+* **context:** report current project paths, skills, tools and occupied branches ([#169](https://github.com/djtorel/weftwork/issues/169)) ([305550c](https://github.com/djtorel/weftwork/commit/305550cbd0bcb70850140576f597fc0382a74979))
+* **setup:** resolve stale paths and commands before acting ([#168](https://github.com/djtorel/weftwork/issues/168)) ([43e5f6b](https://github.com/djtorel/weftwork/commit/43e5f6b31fdcfd842cd9c08e4deef32ea49a7942))
+
 ## [0.11.0](https://github.com/djtorel/weftwork/compare/v0.10.0...v0.11.0) (2026-12-25)
 
 
