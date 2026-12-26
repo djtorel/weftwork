@@ -25,7 +25,7 @@ export function repoOf(cwd: string): Repo | null {
 
 /** True for an executable regular file (through symlinks), as the lookup's
  * `[ -f ] && [ -x ]`. */
-function executable(path: string): boolean {
+export function executable(path: string): boolean {
   try {
     accessSync(path, constants.X_OK);
     return statSync(path).isFile();
