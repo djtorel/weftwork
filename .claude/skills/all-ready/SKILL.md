@@ -27,6 +27,23 @@ This grant does not cover merging, enabling auto-merge, pushing to `main`,
 deleting data, or anything outside this repository other than the design
 canvas frames above.
 
+## Check what the task depends on
+
+Examples can predate this checkout. Reuse current evidence and batch independent
+lookups. Resolve the target and any skill through the project or host inventory.
+Check the project's dependency wrapper and the installed command's supported flags
+before relying on an unfamiliar example. Treat literal search text as literal.
+
+Before switching branches, check `git worktree list`. For a read-only task on
+an occupied branch, inspect the revision with `git show` or use a detached
+worktree. Leave the occupied checkout alone.
+
+For remote work, inspect the target for Git history, hardware and output needs.
+Follow the owner's routing policy. If the project uses Forno, include
+`--with-git` when needed and missing from project settings. Request generated
+artifacts with `--pull` and verify they arrived. After an error, find the missing
+fact before retrying. Check the requested result against the final revision.
+
 ## Steps
 
 1. **Pick up.** If the task continues earlier work, run `node src/resume-cli.ts`
