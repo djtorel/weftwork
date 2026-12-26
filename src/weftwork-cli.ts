@@ -24,6 +24,7 @@ const about: Record<string, string> = {
   upgrade: 'Install the latest weftwork from npm',
   install: "Install weftwork into this clone only, at the project's pinned version",
   detect: "Report a project's stack, commands, CI and agent files",
+  context: 'List current paths, project skills and requested tools without running project commands',
   engine: 'Run a command through the done gate and record it in the ledger',
   'pr-proof': "Print a pull request's Proof block from the ledger",
   review: 'Run one review round with the reviewers',
